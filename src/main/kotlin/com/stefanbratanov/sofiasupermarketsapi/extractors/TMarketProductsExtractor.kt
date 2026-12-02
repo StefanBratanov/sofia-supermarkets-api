@@ -17,15 +17,21 @@ import org.springframework.stereotype.Component
 class TMarketProductsExtractor : UrlProductsExtractor {
 
   private val ignoreRegex = "Очаквайте".toRegex(IGNORE_CASE)
+  private val pageDataCategory = "\"category\"\\s*:\\s*\"([^\"]+)\"".toRegex()
 
   override fun extract(url: URL): List<Product> {
     log.info("Processing TMarket URL: {}", url.toString())
 
     val document = getHtmlDocument(url)
 
+    val cards = document.select("._products-list").select("div[data-box=product]")
+    if (cards.isEmpty()) {
+      return listOfNotNull(extractDetail(document))
+    }
+
     val category = document.selectFirst("._section-title > h1")?.text()
 
-    return document.select("._products-list").select("div[data-box=product]").mapNotNull {
+    return cards.mapNotNull {
       val productName = it.select("._product-name").text()
 
       val endDate =
@@ -84,5 +90,44 @@ class TMarketProductsExtractor : UrlProductsExtractor {
         )
       }
     }
+  }
+
+  private fun catalogCategory(document: org.jsoup.nodes.Document): String? {
+    val script = document.selectFirst("script:containsData(cc_page_data)")?.data() ?: return null
+    return pageDataCategory.find(script)?.groupValues?.get(1)?.trim()?.ifBlank { null }
+  }
+
+  private fun extractDetail(document: org.jsoup.nodes.Document): Product? {
+    val title =
+      document.selectFirst("meta[property=og:title]")?.attr("content")
+        ?: document.selectFirst("h1")?.text()
+    if (title.isNullOrBlank()) {
+      return null
+    }
+    val priceText =
+      document.selectFirst("._product-details-price-new .bgn2eur-primary-currency")?.text()
+        ?: document.selectFirst("meta[itemprop=price]")?.attr("content")
+    val oldElement = document.selectFirst("._product-details-price-old")
+    val oldText =
+      if (oldElement != null && !oldElement.hasClass("hide")) {
+        oldElement.selectFirst(".bgn2eur-primary-currency")?.text()?.takeIf { it.isNotBlank() }
+      } else {
+        null
+      }
+    if (priceText.isNullOrBlank() || priceText.contains(ignoreRegex)) {
+      return null
+    }
+    val nameAndQuantity = separateNameAndQuantity(title)
+    return Product(
+      name = normalizeSpace(nameAndQuantity.first),
+      quantity = normalizeSpace(nameAndQuantity.second),
+      price = normalizePrice(priceText),
+      oldPrice = normalizePrice(oldText),
+      category =
+        catalogCategory(document)
+          ?: document.selectFirst("meta[itemprop=category]")?.attr("content")?.ifBlank { null },
+      picUrl =
+        document.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() },
+    )
   }
 }

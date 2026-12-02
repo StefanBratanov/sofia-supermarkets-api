@@ -34,7 +34,25 @@ class AlcoholController(
   private val cider = "Сайдер"
 
   private val tMarketCategoryRegexes =
-    listOf(bira, vino, "(?<!без)алкохолни", cider).map { it.toRegex(IGNORE_CASE) }
+    listOf(
+        bira,
+        vino,
+        "(?<!без)алкохолни",
+        cider,
+        "уиски",
+        "бърбън",
+        "водка",
+        "ракия",
+        "коняк",
+        "ликьор",
+        "джин",
+        "текила",
+        "вермут",
+        "мастика",
+        "бренди",
+        "(?<!\\p{L})ром(?!\\p{L})",
+      )
+      .map { it.toRegex(IGNORE_CASE) }
 
   private val tMarketCategoryResolver =
     mapOf(Beer to bira, Wine to vino, Other to cider).mapValues { it.value.toRegex(IGNORE_CASE) }

@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import com.stefanbratanov.sofiasupermarketsapi.getProduct
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.UrlProductsExtractor
+import com.stefanbratanov.sofiasupermarketsapi.links.TMarketCatalog
 import com.stefanbratanov.sofiasupermarketsapi.links.TMarketSublinksScraper
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
@@ -24,6 +25,8 @@ internal class TMarketFlowTest {
   @MockK lateinit var tmarketSublinksScraper: TMarketSublinksScraper
 
   @MockK lateinit var urlProductsExtractor: UrlProductsExtractor
+
+  @MockK lateinit var tMarketCatalog: TMarketCatalog
 
   @MockK lateinit var productStoreRepository: ProductStoreRepository
 

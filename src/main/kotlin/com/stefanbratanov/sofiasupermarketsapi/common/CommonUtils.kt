@@ -9,10 +9,15 @@ import java.util.Objects.isNull
 import kotlin.text.RegexOption.IGNORE_CASE
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
+
+private val log = LoggerFactory.getLogger("com.stefanbratanov.sofiasupermarketsapi.common")
 
 private val euroTokenRegex = "(?:€|евро(?!\\p{L}))".toRegex(IGNORE_CASE)
 private val amountRegex = "\\d+(?:[.,]\\d+)?".toRegex()
+internal val browserUserAgent =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 fun normalizePrice(price: String?): Double? {
   if (price.isNullOrBlank()) {
@@ -41,13 +46,57 @@ fun getHtmlDocument(url: URL, maxBodySize: Int? = null): Document {
   }
   val connection =
     Jsoup.connect(url.toExternalForm())
-      .timeout(6000)
-      .userAgent(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-      )
+      .timeout(12000)
+      .ignoreHttpErrors(true)
+      .userAgent(browserUserAgent)
       .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
   maxBodySize?.let { connection.maxBodySize(it) }
-  return connection.get()
+  val response = connection.execute()
+  val document = response.parse()
+  if (response.statusCode() < 400 && !isBotChallenge(document.title(), document.body()?.text())) {
+    return document
+  }
+  log.info(
+    "Direct fetch of {} was blocked (HTTP {}). Trying a reader fallback",
+    url,
+    response.statusCode(),
+  )
+  return readHtmlViaReader(url) ?: document
+}
+
+private fun isBotChallenge(title: String?, body: String?): Boolean {
+  val titleText = title.orEmpty()
+  val bodyText = body.orEmpty()
+  return titleText.contains("Just a moment", ignoreCase = true) ||
+    titleText.contains("Attention Required", ignoreCase = true) ||
+    bodyText.contains("Performing security verification", ignoreCase = true) ||
+    bodyText.contains("challenge-platform", ignoreCase = true)
+}
+
+private fun readHtmlViaReader(url: URL): Document? {
+  return try {
+    val response =
+      Jsoup.connect("https://r.jina.ai/${url.toExternalForm()}")
+        .ignoreContentType(true)
+        .ignoreHttpErrors(true)
+        .timeout(25000)
+        .maxBodySize(8 * 1024 * 1024)
+        .userAgent("SofiaSupermarketsApi/1.0 (https://naoferta.net)")
+        .header("Accept", "text/html")
+        .header("X-Return-Format", "html")
+        .execute()
+    if (response.statusCode() != 200) {
+      return null
+    }
+    val html = response.body()
+    if (html.isBlank() || isBotChallenge(null, html)) {
+      return null
+    }
+    Jsoup.parse(html, url.toExternalForm())
+  } catch (ex: Exception) {
+    log.warn("Reader fallback failed for {}", url, ex)
+    null
+  }
 }
 
 private val quantityRegexes =

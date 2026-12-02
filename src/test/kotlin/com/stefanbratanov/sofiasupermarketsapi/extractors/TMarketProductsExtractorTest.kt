@@ -1,7 +1,9 @@
 package com.stefanbratanov.sofiasupermarketsapi.extractors
 
 import assertk.assertThat
+import assertk.assertions.isEqualTo
 import assertk.assertions.isNotEmpty
+import assertk.assertions.isNull
 import com.stefanbratanov.sofiasupermarketsapi.getUri
 import com.stefanbratanov.sofiasupermarketsapi.readResource
 import com.stefanbratanov.sofiasupermarketsapi.testObjectMapper
@@ -27,6 +29,21 @@ internal class TMarketProductsExtractorTest {
     val expectedJson = readResource("/extractors/tmarket/expected.json")
 
     JSONAssert.assertEquals(expectedJson, actualJson, STRICT)
+  }
+
+  @Test
+  fun `test extracting a product page`() {
+    val testHtmlUrl = getUri("/extractors/tmarket/detail.html").toURL()
+
+    val product = underTest.extract(testHtmlUrl).single()
+
+    assertThat(product.name).isEqualTo("Бира ZAGORKA Специално")
+    assertThat(product.quantity).isEqualTo("500 мл")
+    assertThat(product.price).isEqualTo(0.95)
+    assertThat(product.oldPrice).isNull()
+    assertThat(product.category).isEqualTo("Бира")
+    assertThat(product.picUrl)
+      .isEqualTo("https://tmarketonline.bg/cdn/img/products/39441/zagorka.png")
   }
 
   @Test

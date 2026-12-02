@@ -48,6 +48,10 @@ google:
   custom.search:
     url: https://www.googleapis.com/customsearch/v1?key=${GOOGLE_API_KEY:}&cx=0b1305ac3733516ec&searchType=image
 
+# Google image HTML is a JavaScript interstitial now. Brave still prints the original image URL.
+brave:
+  image.search.url: https://search.brave.com/images?q=
+
 cloudinary:
   cloud.name: dhf90uh66
   api:

@@ -20,7 +20,15 @@ class LidlFlow(
 ) : SupermarketFlow {
 
   override fun run() {
-    val products = lidlSublinksScraper.getSublinks().flatMap { urlProductsExtractor.extract(it) }
+    val products =
+      lidlSublinksScraper.getSublinks().flatMap { url ->
+        try {
+          urlProductsExtractor.extract(url)
+        } catch (ex: Exception) {
+          log.warn("Lidl page failed for {}", url, ex)
+          emptyList()
+        }
+      }
 
     log.info("Retrieved ${products.size} products")
     log.info("Saving ${getSupermarket().title} products")

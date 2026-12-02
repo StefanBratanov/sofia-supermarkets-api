@@ -2,8 +2,8 @@ package com.stefanbratanov.sofiasupermarketsapi.links
 
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
-import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import java.net.URL
+import org.jsoup.Jsoup
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
 
@@ -35,7 +35,22 @@ class TMarketPagesRetriever {
 
   private fun pageNumberIsValid(url: URL): Boolean {
     return try {
-      val document = getHtmlDocument(url)
+      // Category listings are often a Cloudflare challenge. Do not wait on the reader fallback.
+      val response =
+        Jsoup.connect(url.toExternalForm())
+          .userAgent(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          )
+          .timeout(8000)
+          .ignoreHttpErrors(true)
+          .execute()
+      if (response.statusCode() >= 400) {
+        return false
+      }
+      val document = response.parse()
+      if (document.title().contains("Just a moment", ignoreCase = true)) {
+        return false
+      }
       val firstProduct = document.selectFirst("._products-list > div[data-box=product]")
       val hasProducts = !document.select("div._notification > p").text().contains("Няма продукти")
       val hasPrice =

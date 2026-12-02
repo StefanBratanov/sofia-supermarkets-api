@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import com.stefanbratanov.sofiasupermarketsapi.brochure.FantasticoBrochureDownloader
+import com.stefanbratanov.sofiasupermarketsapi.extractors.FantasticoSsbExtractor
 import com.stefanbratanov.sofiasupermarketsapi.getProduct
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.BrochureDownloader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.PdfProductsExtractor
@@ -29,6 +30,8 @@ internal class FantasticoFlowTest {
   @MockK lateinit var fantasticoBrochureDownloader: FantasticoBrochureDownloader
 
   @MockK lateinit var pdfProductsExtractor: PdfProductsExtractor
+
+  @MockK lateinit var fantasticoSsbExtractor: FantasticoSsbExtractor
 
   @MockK lateinit var productStoreRepository: ProductStoreRepository
 

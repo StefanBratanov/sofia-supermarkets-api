@@ -52,64 +52,78 @@ class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url:
 
   override fun download(): List<Brochure> {
     val htmlDoc = getHtmlDocument(url)
+    val brochures =
+      htmlDoc.select("div.brochure-container.first div.hold-options").filter { card ->
+        val brochureTitle = card.selectFirst("p.brochure-title")?.text()
+        val ignored = brochureNamesToIgnore.any { rgx -> brochureTitle?.contains(rgx) == true }
+        if (ignored) {
+          log.info("Ignoring {} because it is not applicable", brochureTitle)
+          return@filter false
+        }
+        val range = extractDateRange(card.selectFirst("div.brochure-description")?.text())
+        val today = LocalDate.now()
+        val current =
+          range?.first == null ||
+            range.second == null ||
+            (!today.isBefore(range.first) && !today.isAfter(range.second))
+        if (!current) {
+          log.info(
+            "Ignoring {} because it runs {} to {}",
+            brochureTitle,
+            range?.first,
+            range?.second,
+          )
+        }
+        current
+      }
+    if (brochures.isEmpty()) {
+      log.info("No current Fantastico brochures found at {}", url)
+      return emptyList()
+    }
 
     val driver = ChromeDriver(options)
     val waitDriver = WebDriverWait(driver, Duration.ofSeconds(30))
 
     return try {
-      htmlDoc
-        .select("div.brochure-container.first div.hold-options")
-        .filter {
-          val brochureTitle = it.selectFirst("p.brochure-title")?.text()
-          val isApplicable =
-            brochureNamesToIgnore.none { rgx -> brochureTitle?.contains(rgx) == true }
-          if (!isApplicable) {
-            log.info("Ignoring {} because it is not applicable", brochureTitle)
+      brochures.map {
+        val brochureTitle = it.selectFirst("p.brochure-title")?.text()
+        val brochureDescription = it.selectFirst("div.brochure-description")?.text()
+        val dateRange = extractDateRange(brochureDescription)
+        log.info("Fantastico brochure is valid from ${dateRange?.first} until ${dateRange?.second}")
+
+        val flippingBookUrl = it.attr("data-url")
+
+        // loading the flipping book
+        for (attempt in 1..3) try {
+          log.info("Loading flipping book from {}", flippingBookUrl)
+          driver.get(flippingBookUrl)
+          break
+        } catch (_: TimeoutException) {
+          if (attempt != 3) {
+            log.warn("Retrying loading flipping book due to timeout...")
           }
-          isApplicable
         }
-        .map {
-          val brochureTitle = it.selectFirst("p.brochure-title")?.text()
-          val brochureDescription = it.selectFirst("div.brochure-description")?.text()
-          val dateRange = extractDateRange(brochureDescription)
-          log.info(
-            "Fantastico brochure is valid from ${dateRange?.first} until ${dateRange?.second}"
-          )
 
-          val flippingBookUrl = it.attr("data-url")
+        val downloadSelector =
+          By.cssSelector("a[aria-label=\"Download the flipbook as a PDF file\"]")
 
-          // loading the flipping book
-          for (attempt in 1..3) try {
-            log.info("Loading flipping book from {}", flippingBookUrl)
-            driver.get(flippingBookUrl)
-            break
-          } catch (_: TimeoutException) {
-            if (attempt != 3) {
-              log.warn("Retrying loading flipping book due to timeout...")
-            }
-          }
+        clickDownloadButton(waitDriver, downloadSelector)
 
-          val downloadSelector =
-            By.cssSelector("a[aria-label=\"Download the flipbook as a PDF file\"]")
+        val downloadUrl = URI(driver.findElement(downloadSelector).getDomProperty("href")!!).toURL()
 
-          clickDownloadButton(waitDriver, downloadSelector)
+        log.info("Downloading brochure from {}", downloadUrl)
 
-          val downloadUrl =
-            URI(driver.findElement(downloadSelector).getDomProperty("href")!!).toURL()
+        val tempDirectory = Files.createTempDirectory("brochures-download")
 
-          log.info("Downloading brochure from {}", downloadUrl)
+        val downloadPath =
+          tempDirectory.resolve("${brochureTitle}_${System.currentTimeMillis()}.pdf")
 
-          val tempDirectory = Files.createTempDirectory("brochures-download")
+        val downloadedBytes = copyURLToFile(downloadUrl, downloadPath)
 
-          val downloadPath =
-            tempDirectory.resolve("${brochureTitle}_${System.currentTimeMillis()}.pdf")
+        log.info("Downloaded brochure to {} ({} bytes)", downloadPath, downloadedBytes)
 
-          val downloadedBytes = copyURLToFile(downloadUrl, downloadPath)
-
-          log.info("Downloaded brochure to {} ({} bytes)", downloadPath, downloadedBytes)
-
-          Brochure(downloadPath, dateRange?.first, dateRange?.second)
-        }
+        Brochure(downloadPath, dateRange?.first, dateRange?.second)
+      }
     } finally {
       driver.quit()
     }

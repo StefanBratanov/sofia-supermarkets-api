@@ -3,6 +3,7 @@ package com.stefanbratanov.sofiasupermarketsapi.image
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.UrlValidator
+import com.stefanbratanov.sofiasupermarketsapi.common.browserUserAgent
 import com.stefanbratanov.sofiasupermarketsapi.common.checkIfUrlHasAcceptableHttpResponse
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
@@ -14,9 +15,12 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.*
+import java.util.Base64
 import java.util.Objects.isNull
 import java.util.Objects.nonNull
+import kotlin.text.RegexOption.IGNORE_CASE
 import me.xdrop.fuzzywuzzy.FuzzySearch
+import org.jsoup.Jsoup
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
@@ -35,6 +39,7 @@ class GoogleImageSearch(
   @Value("\${google.image.search.url}") private val googleImageSearchUrl: String,
   @Value("\${google.custom.search.url}") private val googleSearchUrl: String,
   @Value("\${image.fallback.url:}") private val imageFallbackUrl: String,
+  @Value("\${brave.image.search.url:}") private val braveImageSearchUrl: String,
   private val productImageRepository: ProductImageRepository,
   private val cdnUploader: ObjectProvider<CdnUploader>,
   private val restTemplate: RestTemplate = RestTemplate(),
@@ -48,8 +53,28 @@ class GoogleImageSearch(
 
   private val fallbackImageRegex = """"(?:thumburl|url)"\s*:\s*"(https:[^"]+)"""".toRegex()
 
+  // Brave splits the original URL's base64 across path segments: g:ce/aHR0cHM6Ly8/d3d3...
+  private val braveImageRegex = "g:ce/((?:aHR0c)[A-Za-z0-9_/-]{10,})".toRegex()
+
   private val urlIgnore =
-    listOf("https://encrypted", "x-raw-image:").map { it.toRegex(RegexOption.IGNORE_CASE) }
+    listOf("https://encrypted", "x-raw-image:").map { it.toRegex(IGNORE_CASE) }
+
+  private val imageFileRegex = "\\.(?:jpe?g|png|webp|gif)(?:$|[?&#])".toRegex(IGNORE_CASE)
+
+  private val queryCutMarkers =
+    listOf(
+      "произход",
+      "температура",
+      "цена за",
+      "биоразградим",
+      "да консумира",
+      "в които се поставят",
+      "не са включени",
+      "годишна възраст",
+    )
+
+  private val braveLock = Any()
+  private var nextBraveRequestAt = 0L
 
   @Cacheable("productImages", unless = "#result == null")
   override fun search(query: String): String? {
@@ -78,25 +103,65 @@ class GoogleImageSearch(
       return existing
     }
 
-    log.info("Querying for an image for {} from Google", query)
-
-    try {
-      val urlWithQuery =
-        "$googleImageSearchUrl&q=${URLEncoder.encode(query, StandardCharsets.UTF_8)}"
-      val googleResultHtml = getHtmlDocument(URL(urlWithQuery)).html()
-      val imageLink = findImage(googleResultHtml)
-      if (nonNull(imageLink)) {
-        if (useDatabase) {
-          saveImageToDatabase(query, imageLink)
-        }
-        return imageLink
+    // The cache and CDN stay keyed by the original product text. Web searches use a shorter
+    // line, because brochure sentences ("Произход", drinking-age notes) miss the product photo.
+    val webQuery = imageWebQuery(query)
+    val fromGoogle = googleHtmlImage(webQuery) ?: customSearchImage(webQuery)
+    if (fromGoogle != null) {
+      if (useDatabase) {
+        saveImageToDatabase(query, fromGoogle)
       }
-    } catch (ex: Exception) {
-      log.error("Error querying google image search. Will fallback to custom search", ex)
+      return fromGoogle
     }
 
-    log.info("Using custom search to find an image for {} from Google", query)
+    return braveOrFallback(query, webQuery, useDatabase)
+  }
 
+  internal fun imageWebQuery(productKey: String): String {
+    var text = productKey.replace("\\s+".toRegex(), " ").trim()
+    val lower = text.lowercase()
+    val cutAt =
+      queryCutMarkers.mapNotNull { marker -> lower.indexOf(marker).takeIf { it >= 12 } }.minOrNull()
+    if (cutAt != null) {
+      text = text.substring(0, cutAt)
+    }
+    text = text.trim(' ', '.', ',', ';', '-', '–', ':', '|')
+    if (text.length > 140) {
+      val shortened = text.substring(0, 140)
+      val lastSpace = shortened.lastIndexOf(' ')
+      text = if (lastSpace > 40) shortened.substring(0, lastSpace) else shortened
+    }
+    return text.ifBlank { productKey.trim().take(140) }
+  }
+
+  private fun googleHtmlImage(webQuery: String): String? {
+    // tbm=isch is a JavaScript interstitial and has no image URLs. Calling it also delays
+    // the Brave lookup until that host starts returning 429.
+    if (googleImageSearchUrl.contains("tbm=isch")) {
+      return null
+    }
+    log.info("Querying for an image for {} from Google", webQuery)
+    return try {
+      val urlWithQuery =
+        "$googleImageSearchUrl&q=${URLEncoder.encode(webQuery, StandardCharsets.UTF_8)}"
+      val googleResultHtml = getHtmlDocument(URL(urlWithQuery)).html()
+      findImage(googleResultHtml)
+    } catch (ex: Exception) {
+      log.error("Error querying google image search. Will fallback to custom search", ex)
+      null
+    }
+  }
+
+  private fun customSearchEnabled(): Boolean {
+    val key = "[&?]key=([^&]*)".toRegex().find(googleSearchUrl)?.groupValues?.get(1)
+    return key == null || key.isNotBlank()
+  }
+
+  private fun customSearchImage(webQuery: String): String? {
+    if (!customSearchEnabled()) {
+      return null
+    }
+    log.info("Using custom search to find an image for {} from Google", webQuery)
     val response =
       try {
         restTemplate.exchange(
@@ -104,7 +169,7 @@ class GoogleImageSearch(
           HttpMethod.GET,
           null,
           SearchResult::class.java,
-          query,
+          webQuery,
         )
       } catch (httpEx: HttpStatusCodeException) {
         log.error("Error querying google custom search", httpEx)
@@ -113,34 +178,121 @@ class GoogleImageSearch(
 
     if (response.statusCode != HttpStatus.OK || !response.hasBody()) {
       log.error(
-        "There was an error querying for an image for $query from Google: ${response.statusCode}"
+        "There was an error querying for an image for $webQuery from Google: ${response.statusCode}"
       )
-      return saveFallback(query, useDatabase)
+      return null
     }
 
-    val imageLink =
-      response.body!!
-        .items
-        ?.sortedByDescending {
-          if (isNull(it.title)) 0 else FuzzySearch.ratio(query.lowercase(), it.title!!.lowercase())
-        }
-        ?.firstOrNull {
-          val sizeIsGood = it.image.width >= minWidth && it.image.height >= minHeight
-          sizeIsGood && it.fileFormat?.equals("image/", ignoreCase = true) == false
-        }
-        ?.link ?: return saveFallback(query, useDatabase)
-
-    if (useDatabase) {
-      saveImageToDatabase(query, imageLink)
-    }
-
-    return imageLink
+    return response.body!!
+      .items
+      ?.sortedByDescending {
+        if (isNull(it.title)) 0 else FuzzySearch.ratio(webQuery.lowercase(), it.title!!.lowercase())
+      }
+      ?.firstOrNull {
+        val sizeIsGood = it.image.width >= minWidth && it.image.height >= minHeight
+        sizeIsGood && it.fileFormat?.equals("image/", ignoreCase = true) == false
+      }
+      ?.link
   }
 
-  private fun saveFallback(query: String, useDatabase: Boolean): String? {
-    val fallback = fallbackImage(query)
+  private fun braveOrFallback(cacheKey: String, webQuery: String, useDatabase: Boolean): String? {
+    val brave = braveImage(webQuery)
+    if (brave != null) {
+      if (useDatabase) {
+        saveImageToDatabase(cacheKey, brave)
+      }
+      return brave
+    }
+    return saveFallback(cacheKey, webQuery, useDatabase)
+  }
+
+  private fun braveImage(query: String): String? {
+    if (braveImageSearchUrl.isBlank()) {
+      return null
+    }
+    log.info("Querying Brave image search for {}", query)
+    return try {
+      val searchUrl = "$braveImageSearchUrl${URLEncoder.encode(query, StandardCharsets.UTF_8)}"
+      val html = fetchBraveHtml(searchUrl) ?: return null
+      firstBraveImage(html)
+    } catch (ex: Exception) {
+      log.error("Error querying Brave image search for {}", query, ex)
+      null
+    }
+  }
+
+  private fun fetchBraveHtml(searchUrl: String): String? {
+    synchronized(braveLock) {
+      var backoff = 2000L
+      repeat(4) {
+        val wait = nextBraveRequestAt - System.currentTimeMillis()
+        if (wait > 0) {
+          Thread.sleep(wait)
+        }
+        val response =
+          Jsoup.connect(searchUrl)
+            .timeout(12000)
+            .ignoreHttpErrors(true)
+            .ignoreContentType(true)
+            .userAgent(browserUserAgent)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+            .execute()
+        nextBraveRequestAt = System.currentTimeMillis() + 1500
+        if (response.statusCode() == 429) {
+          log.warn("Brave image search rate limited, waiting {} ms", backoff)
+          nextBraveRequestAt = System.currentTimeMillis() + backoff
+          backoff = (backoff * 2).coerceAtMost(20000)
+          return@repeat
+        }
+        if (response.statusCode() >= 400) {
+          log.warn("Brave image search returned HTTP {}", response.statusCode())
+          return null
+        }
+        return response.body()
+      }
+      return null
+    }
+  }
+
+  internal fun firstBraveImage(html: String): String? {
+    return braveImageRegex
+      .findAll(html)
+      .mapNotNull { decodeBraveImagePath(it.groupValues[1]) }
+      .firstOrNull { acceptableImageUrl(it) }
+  }
+
+  internal fun acceptableImageUrl(candidate: String): Boolean {
+    if (!candidate.startsWith("https://") || candidate.contains(".svg", ignoreCase = true)) {
+      return false
+    }
+    if (!urlValidator.isValid(candidate)) {
+      return false
+    }
+    // Image hosts often answer HEAD with 403 or 405. A real image extension is enough.
+    if (imageFileRegex.containsMatchIn(candidate)) {
+      return true
+    }
+    return checkIfUrlHasAcceptableHttpResponse(candidate)
+  }
+
+  internal fun decodeBraveImagePath(value: String): String? {
+    return try {
+      val compact = value.replace("/", "")
+      val normalized = compact.replace('-', '+').replace('_', '/')
+      val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
+      String(Base64.getDecoder().decode(padded), StandardCharsets.UTF_8).takeIf {
+        it.startsWith("https://")
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun saveFallback(cacheKey: String, webQuery: String, useDatabase: Boolean): String? {
+    val fallback = fallbackImage(webQuery)
     if (useDatabase && nonNull(fallback)) {
-      saveImageToDatabase(query, fallback)
+      saveImageToDatabase(cacheKey, fallback)
     }
     return fallback
   }
