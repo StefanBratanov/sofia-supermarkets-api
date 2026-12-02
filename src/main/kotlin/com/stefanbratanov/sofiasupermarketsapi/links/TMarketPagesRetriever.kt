@@ -2,8 +2,9 @@ package com.stefanbratanov.sofiasupermarketsapi.links
 
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
+import com.stefanbratanov.sofiasupermarketsapi.common.browserUserAgent
+import com.stefanbratanov.sofiasupermarketsapi.common.executeHtml
 import java.net.URL
-import org.jsoup.Jsoup
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
 
@@ -37,13 +38,9 @@ class TMarketPagesRetriever {
     return try {
       // Category listings are often a Cloudflare challenge. Do not wait on the reader fallback.
       val response =
-        Jsoup.connect(url.toExternalForm())
-          .userAgent(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          )
-          .timeout(8000)
-          .ignoreHttpErrors(true)
-          .execute()
+        executeHtml(url.toExternalForm()) { request ->
+          request.userAgent(browserUserAgent).timeout(8000)
+        }
       if (response.statusCode() >= 400) {
         return false
       }

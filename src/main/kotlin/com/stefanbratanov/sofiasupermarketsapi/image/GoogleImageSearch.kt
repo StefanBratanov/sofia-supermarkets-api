@@ -5,6 +5,7 @@ import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.UrlValidator
 import com.stefanbratanov.sofiasupermarketsapi.common.browserUserAgent
 import com.stefanbratanov.sofiasupermarketsapi.common.checkIfUrlHasAcceptableHttpResponse
+import com.stefanbratanov.sofiasupermarketsapi.common.executeHtml
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
@@ -20,7 +21,6 @@ import java.util.Objects.isNull
 import java.util.Objects.nonNull
 import kotlin.text.RegexOption.IGNORE_CASE
 import me.xdrop.fuzzywuzzy.FuzzySearch
-import org.jsoup.Jsoup
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
@@ -230,14 +230,13 @@ class GoogleImageSearch(
           Thread.sleep(wait)
         }
         val response =
-          Jsoup.connect(searchUrl)
-            .timeout(12000)
-            .ignoreHttpErrors(true)
-            .ignoreContentType(true)
-            .userAgent(browserUserAgent)
-            .header("Accept", "text/html,application/xhtml+xml")
-            .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
-            .execute()
+          executeHtml(searchUrl) { request ->
+            request
+              .timeout(12000)
+              .userAgent(browserUserAgent)
+              .header("Accept", "text/html,application/xhtml+xml")
+              .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+          }
         nextBraveRequestAt = System.currentTimeMillis() + 1500
         if (response.statusCode() == 429) {
           log.warn("Brave image search rate limited, waiting {} ms", backoff)

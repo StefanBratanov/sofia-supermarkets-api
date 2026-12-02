@@ -2,6 +2,7 @@ package com.stefanbratanov.sofiasupermarketsapi.extractors
 
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
+import com.stefanbratanov.sofiasupermarketsapi.common.executeHtml
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.UrlProductsExtractor
 import com.stefanbratanov.sofiasupermarketsapi.model.Product
@@ -11,9 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.*
-import kotlinx.coroutines.*
 import org.apache.commons.lang3.StringUtils
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -34,7 +33,6 @@ class LidlProductsExtractor(
   private val userAgent =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-  @OptIn(DelicateCoroutinesApi::class)
   override fun extract(url: URL): List<Product> {
     log.info("Processing Lidl URL: {}", url)
 
@@ -45,12 +43,13 @@ class LidlProductsExtractor(
       cookies = emptyMap()
     } else {
       val response =
-        Jsoup.connect(url.toExternalForm())
-          .userAgent(userAgent)
-          .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
-          .timeout(15000)
-          .maxBodySize(8 * 1024 * 1024)
-          .execute()
+        executeHtml(url.toExternalForm()) { request ->
+          request
+            .userAgent(userAgent)
+            .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+            .timeout(15000)
+            .maxBodySize(8 * 1024 * 1024)
+        }
       document = response.parse()
       cookies = response.cookies()
     }
@@ -78,22 +77,17 @@ class LidlProductsExtractor(
     return extractGrid(document, category)
   }
 
-  @OptIn(DelicateCoroutinesApi::class)
   private fun extractCards(document: Document, category: String?): List<Product> {
-    val deferredProducts =
-      document.select("div[data-selector=PRODUCT]").mapNotNull { card ->
-        val picUrl = card.attr("image").takeIf { it.isNotEmpty() }
-        card
-          .attr("canonicalurl")
-          .takeIf { it.isNotEmpty() }
-          ?.let { canonicalUrl -> baseUrl.toURI().resolve(canonicalUrl).toURL() }
-          ?.let { productUrl ->
-            GlobalScope.async {
-              lidlProductExtractor.extract(productUrl)?.copy(category = category, picUrl = picUrl)
-            }
-          }
-      }
-    return runBlocking { deferredProducts.awaitAll().filterNotNull() }
+    return document.select("div[data-selector=PRODUCT]").mapNotNull { card ->
+      val picUrl = card.attr("image").takeIf { it.isNotEmpty() }
+      card
+        .attr("canonicalurl")
+        .takeIf { it.isNotEmpty() }
+        ?.let { canonicalUrl -> baseUrl.toURI().resolve(canonicalUrl).toURL() }
+        ?.let { productUrl ->
+          lidlProductExtractor.extract(productUrl)?.copy(category = category, picUrl = picUrl)
+        }
+    }
   }
 
   private fun searchCategory(
@@ -172,18 +166,17 @@ class LidlProductsExtractor(
   private fun fetchJson(url: URL, referer: URL, cookies: Map<String, String>): String? {
     return try {
       val response =
-        Jsoup.connect(url.toExternalForm())
-          .ignoreContentType(true)
-          .ignoreHttpErrors(true)
-          .timeout(20000)
-          .userAgent(userAgent)
-          .referrer(referer.toExternalForm())
-          // Accept: application/json alone is rejected with HTTP 401.
-          .header("Accept", "application/json, text/plain, */*")
-          .header("X-Requested-With", "XMLHttpRequest")
-          .header("Accept-Language", "bg-BG,bg;q=0.9")
-          .cookies(cookies)
-          .execute()
+        executeHtml(url.toExternalForm()) { request ->
+          request
+            .timeout(20000)
+            .userAgent(userAgent)
+            .referrer(referer.toExternalForm())
+            // Accept: application/json alone is rejected with HTTP 401.
+            .header("Accept", "application/json, text/plain, */*")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept-Language", "bg-BG,bg;q=0.9")
+            .cookies(cookies)
+        }
       if (response.statusCode() != 200 || response.body().isBlank()) {
         log.warn("Lidl search {} returned HTTP {}", url, response.statusCode())
         null

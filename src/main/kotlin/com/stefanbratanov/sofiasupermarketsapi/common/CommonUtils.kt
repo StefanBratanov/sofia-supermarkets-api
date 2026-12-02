@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Paths
 import java.util.Objects.isNull
 import kotlin.text.RegexOption.IGNORE_CASE
+import org.jsoup.Connection
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.slf4j.LoggerFactory
@@ -19,6 +20,25 @@ private val euroTokenRegex = "(?:€|евро(?!\\p{L}))".toRegex(IGNORE_CASE)
 private val amountRegex = "\\d+(?:[.,]\\d+)?".toRegex()
 internal val browserUserAgent =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+// One client for the process. Each Jsoup.connect() builds a new HttpClient and a native
+// thread, and the 1GB VM runs out of threads (EAGAIN) once those pile up.
+private val htmlSessionLock = Any()
+private val htmlSession =
+  Jsoup.newSession()
+    .userAgent(browserUserAgent)
+    .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+    .timeout(12000)
+    .ignoreHttpErrors(true)
+    .ignoreContentType(true)
+
+internal fun executeHtml(url: String, configure: (Connection) -> Unit = {}): Connection.Response {
+  synchronized(htmlSessionLock) {
+    val request = htmlSession.newRequest().url(url)
+    configure(request)
+    return request.execute()
+  }
+}
 
 fun normalizePrice(price: String?): Double? {
   if (price.isNullOrBlank()) {
@@ -49,14 +69,8 @@ fun getHtmlDocument(
   if (url.protocol == "file") {
     return Jsoup.parse(Paths.get(url.toURI()).toFile(), StandardCharsets.UTF_8.name())
   }
-  val connection =
-    Jsoup.connect(url.toExternalForm())
-      .timeout(12000)
-      .ignoreHttpErrors(true)
-      .userAgent(browserUserAgent)
-      .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
-  maxBodySize?.let { connection.maxBodySize(it) }
-  val response = connection.execute()
+  val response =
+    executeHtml(url.toExternalForm()) { request -> maxBodySize?.let { request.maxBodySize(it) } }
   val document = response.parse()
   if (response.statusCode() < 400 && !isBotChallenge(document.title(), document.body()?.text())) {
     return document
@@ -84,15 +98,14 @@ private fun isBotChallenge(title: String?, body: String?): Boolean {
 private fun readHtmlViaReader(url: URL): Document? {
   return try {
     val response =
-      Jsoup.connect("https://r.jina.ai/${url.toExternalForm()}")
-        .ignoreContentType(true)
-        .ignoreHttpErrors(true)
-        .timeout(25000)
-        .maxBodySize(8 * 1024 * 1024)
-        .userAgent("SofiaSupermarketsApi/1.0 (https://naoferta.net)")
-        .header("Accept", "text/html")
-        .header("X-Return-Format", "html")
-        .execute()
+      executeHtml("https://r.jina.ai/${url.toExternalForm()}") { request ->
+        request
+          .timeout(25000)
+          .maxBodySize(8 * 1024 * 1024)
+          .userAgent("SofiaSupermarketsApi/1.0 (https://naoferta.net)")
+          .header("Accept", "text/html")
+          .header("X-Return-Format", "html")
+      }
     if (response.statusCode() != 200) {
       return null
     }
