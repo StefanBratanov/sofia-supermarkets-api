@@ -5,6 +5,7 @@ import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.UrlValidator
 import com.stefanbratanov.sofiasupermarketsapi.common.checkIfUrlHasAcceptableHttpResponse
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
+import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
@@ -16,6 +17,7 @@ import java.util.*
 import java.util.Objects.isNull
 import java.util.Objects.nonNull
 import me.xdrop.fuzzywuzzy.FuzzySearch
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpEntity
@@ -34,6 +36,7 @@ class GoogleImageSearch(
   @Value("\${google.custom.search.url}") private val googleSearchUrl: String,
   @Value("\${image.fallback.url:}") private val imageFallbackUrl: String,
   private val productImageRepository: ProductImageRepository,
+  private val cdnUploader: ObjectProvider<CdnUploader>,
   private val restTemplate: RestTemplate = RestTemplate(),
   private val urlValidator: UrlValidator = UrlValidator(),
 ) : ImageSearch {
@@ -48,7 +51,7 @@ class GoogleImageSearch(
   private val urlIgnore =
     listOf("https://encrypted", "x-raw-image:").map { it.toRegex(RegexOption.IGNORE_CASE) }
 
-  @Cacheable("productImages")
+  @Cacheable("productImages", unless = "#result == null")
   override fun search(query: String): String? {
     return search(query, true)
   }
@@ -61,9 +64,18 @@ class GoogleImageSearch(
         Optional.empty()
       }
 
-    if (maybeProductImage.isPresent) {
+    val storedUrl = maybeProductImage.orElse(null)?.url
+    if (!storedUrl.isNullOrBlank()) {
       log.info("Retrieved image url for {} from database", query)
-      return maybeProductImage.get().url
+      return storedUrl
+    }
+
+    cdnUploader.ifAvailable?.findExisting(query)?.let { existing ->
+      log.info("Retrieved image url for {} from CDN", query)
+      if (useDatabase) {
+        saveImageToDatabase(query, existing)
+      }
+      return existing
     }
 
     log.info("Querying for an image for {} from Google", query)

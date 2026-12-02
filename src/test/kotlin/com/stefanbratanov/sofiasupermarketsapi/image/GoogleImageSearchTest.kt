@@ -56,6 +56,8 @@ internal class GoogleImageSearchTest {
     every { productImageRepository.findById(any()) } returns Optional.empty()
     every { productImageRepository.findById("foo") } returns
       Optional.of(ProductImage("foo", "bar.com"))
+    every { productImageRepository.findById("blank") } returns
+      Optional.of(ProductImage("blank", null))
 
     // return does not matter since not used
     every { productImageRepository.save(any()) } returns ProductImage("foo", "bar")
@@ -74,6 +76,9 @@ internal class GoogleImageSearchTest {
 
     val failedResult = underTest.search("fail")
     assertThat(failedResult).isNull()
+
+    val blankResult = underTest.search("blank")
+    assertThat(blankResult).isNull()
 
     verify(exactly = 1) { productImageRepository.save(expectedImage) }
   }
