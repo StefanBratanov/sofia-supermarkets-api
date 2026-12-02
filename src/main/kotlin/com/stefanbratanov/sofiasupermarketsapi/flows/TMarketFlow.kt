@@ -10,10 +10,6 @@ import com.stefanbratanov.sofiasupermarketsapi.model.Product
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductStoreRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.runBlocking
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
 
@@ -49,26 +45,22 @@ class TMarketFlow(
 
   private fun catalogProducts(): List<Product> {
     val urls = tMarketCatalog.offerUrls()
-    return runBlocking {
-      urls
-        .chunked(6)
-        .flatMap { chunk ->
-          chunk
-            .map { url ->
-              async(Dispatchers.IO) {
-                try {
-                  urlProductsExtractor.extract(url)
-                } catch (ex: Exception) {
-                  log.warn("T-Market product page failed for {}", url, ex)
-                  emptyList()
-                }
-              }
-            }
-            .awaitAll()
-            .flatten()
-        }
-        .distinctBy { "${it.name}|${it.quantity}|${it.price}" }
+    val products = mutableListOf<Product>()
+    var consecutiveFailures = 0
+    for (url in urls) {
+      if (consecutiveFailures >= 5) {
+        log.warn("Stopping T-Market catalog after repeated blocked pages")
+        break
+      }
+      try {
+        products += urlProductsExtractor.extract(url)
+        consecutiveFailures = 0
+      } catch (ex: Exception) {
+        consecutiveFailures++
+        log.warn("T-Market product page failed for {}: {}", url, ex.message)
+      }
     }
+    return products.distinctBy { "${it.name}|${it.quantity}|${it.price}" }
   }
 
   override fun getSupermarket(): Supermarket {

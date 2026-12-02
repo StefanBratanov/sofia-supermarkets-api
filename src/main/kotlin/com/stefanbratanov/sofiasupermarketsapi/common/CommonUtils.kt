@@ -1,5 +1,6 @@
 package com.stefanbratanov.sofiasupermarketsapi.common
 
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -40,7 +41,11 @@ fun normalizePrice(price: String?): Double? {
     .toDoubleOrNull()
 }
 
-fun getHtmlDocument(url: URL, maxBodySize: Int? = null): Document {
+fun getHtmlDocument(
+  url: URL,
+  maxBodySize: Int? = null,
+  useReaderFallback: Boolean = true,
+): Document {
   if (url.protocol == "file") {
     return Jsoup.parse(Paths.get(url.toURI()).toFile(), StandardCharsets.UTF_8.name())
   }
@@ -55,6 +60,9 @@ fun getHtmlDocument(url: URL, maxBodySize: Int? = null): Document {
   val document = response.parse()
   if (response.statusCode() < 400 && !isBotChallenge(document.title(), document.body()?.text())) {
     return document
+  }
+  if (!useReaderFallback) {
+    throw IOException("Direct fetch of $url was blocked (HTTP ${response.statusCode()})")
   }
   log.info(
     "Direct fetch of {} was blocked (HTTP {}). Trying a reader fallback",

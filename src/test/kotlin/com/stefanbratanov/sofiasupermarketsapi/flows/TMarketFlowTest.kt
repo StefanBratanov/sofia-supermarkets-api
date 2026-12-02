@@ -15,6 +15,7 @@ import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.verify
 import io.mockk.verifyAll
+import java.io.IOException
 import java.net.URI
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -66,6 +67,24 @@ internal class TMarketFlowTest {
         match {
           it.supermarket == expectedToSave.supermarket && it.products == expectedToSave.products
         }
+      )
+    }
+  }
+
+  @Test
+  fun `stops the catalog when pages stay blocked`() {
+    every { tmarketSublinksScraper.getSublinks() } throws RuntimeException("cloudflare")
+    val urls = (1..8).map { URI("https://tmarketonline.bg/product/$it").toURL() }
+    every { tMarketCatalog.offerUrls() } returns urls
+    every { urlProductsExtractor.extract(any()) } throws IOException("blocked")
+    every { productStoreRepository.saveIfProductsNotEmpty(any()) } returnsArgument 0
+
+    underTest.runSafely()
+
+    verify(exactly = 5) { urlProductsExtractor.extract(any()) }
+    verify {
+      productStoreRepository.saveIfProductsNotEmpty(
+        match { it.supermarket == "T-Market" && it.products.isNullOrEmpty() }
       )
     }
   }

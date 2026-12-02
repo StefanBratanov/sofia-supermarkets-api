@@ -16,14 +16,17 @@ class TMarketCatalog(@Value("\${tmarket.base.url}") private val baseUrl: URL) {
     "(^|[-/])(bira|vino|vodka|rakia|rakiya|uiski\\w*|whisk\\w*|konyak|cognac|vermut|mastika|tekila|tequila|likyor|dzhin|gin|rom)([-/]|\\d|$)"
       .toRegex(IGNORE_CASE)
 
-  /** Category listings are behind Cloudflare. Product pages and the sitemap are not. */
+  /**
+   * Category listings are behind Cloudflare. Product pages are fetched one at a time by the flow.
+   */
   fun offerUrls(): List<URL> {
     val host = "${baseUrl.protocol}://${baseUrl.host}"
     val productSitemaps =
       try {
-        getHtmlDocument(URL("$host/sitemap.xml")).select("loc").eachText().filter {
-          it.contains("/sitemap/product/")
-        }
+        getHtmlDocument(URL("$host/sitemap.xml"), useReaderFallback = false)
+          .select("loc")
+          .eachText()
+          .filter { it.contains("/sitemap/product/") }
       } catch (ex: Exception) {
         log.warn("T-Market sitemap could not be read", ex)
         emptyList()
@@ -32,7 +35,7 @@ class TMarketCatalog(@Value("\${tmarket.base.url}") private val baseUrl: URL) {
     val productUrls =
       productSitemaps.flatMap { sitemap ->
         try {
-          getHtmlDocument(URL(sitemap)).select("loc").eachText().filter {
+          getHtmlDocument(URL(sitemap), useReaderFallback = false).select("loc").eachText().filter {
             alcoholSlug.containsMatchIn(it)
           }
         } catch (ex: Exception) {

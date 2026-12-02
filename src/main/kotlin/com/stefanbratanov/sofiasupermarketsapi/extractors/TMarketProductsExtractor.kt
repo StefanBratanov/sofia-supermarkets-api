@@ -22,7 +22,9 @@ class TMarketProductsExtractor : UrlProductsExtractor {
   override fun extract(url: URL): List<Product> {
     log.info("Processing TMarket URL: {}", url.toString())
 
-    val document = getHtmlDocument(url)
+    // A blocked page must not open a second reader request. The catalog fetches hundreds of
+    // these, and the extra clients exhaust the VM thread limit.
+    val document = getHtmlDocument(url, useReaderFallback = false)
 
     val cards = document.select("._products-list").select("div[data-box=product]")
     if (cards.isEmpty()) {
