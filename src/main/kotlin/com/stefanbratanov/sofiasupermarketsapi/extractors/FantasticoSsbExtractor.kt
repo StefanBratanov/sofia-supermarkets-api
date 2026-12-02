@@ -1,9 +1,11 @@
 package com.stefanbratanov.sofiasupermarketsapi.extractors
 
+import com.stefanbratanov.sofiasupermarketsapi.brochure.brochureIsCurrent
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.common.normalizePrice
+import com.stefanbratanov.sofiasupermarketsapi.common.todayInSofia
 import com.stefanbratanov.sofiasupermarketsapi.model.Product
 import java.net.URL
 import java.time.LocalDate
@@ -35,11 +37,10 @@ class FantasticoSsbExtractor(@Value("\${fantastico.url}") private val offersUrl:
         .distinct()
         .map { href -> offersUrl.toURI().resolve(href).toURL() }
 
-    val today = LocalDate.now()
     return brochureUrls.flatMap { brochureUrl ->
       val text = getHtmlDocument(brochureUrl).body()?.text().orEmpty()
       val range = dateRange(text)
-      val current = range == null || (!today.isBefore(range.first) && !today.isAfter(range.second))
+      val current = brochureIsCurrent(range?.first, range?.second, todayInSofia())
       if (!current) {
         log.info(
           "Skipping Fantastico brochure {} valid {} to {}",

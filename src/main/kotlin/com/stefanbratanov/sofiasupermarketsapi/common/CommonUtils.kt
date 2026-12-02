@@ -6,6 +6,8 @@ import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.nio.file.Paths
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Objects.isNull
 import kotlin.text.RegexOption.IGNORE_CASE
 import org.jsoup.Connection
@@ -18,6 +20,10 @@ private val log = LoggerFactory.getLogger("com.stefanbratanov.sofiasupermarketsa
 
 private val euroTokenRegex = "(?:€|евро(?!\\p{L}))".toRegex(IGNORE_CASE)
 private val amountRegex = "\\d+(?:[.,]\\d+)?".toRegex()
+internal val sofiaZone: ZoneId = ZoneId.of("Europe/Sofia")
+
+fun todayInSofia(): LocalDate = LocalDate.now(sofiaZone)
+
 internal val browserUserAgent =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 

@@ -4,6 +4,7 @@ import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.copyURLToFile
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
+import com.stefanbratanov.sofiasupermarketsapi.common.todayInSofia
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.BrochureDownloader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.BrochureDownloader.Brochure
 import io.github.bonigarcia.wdm.WebDriverManager
@@ -24,6 +25,17 @@ import org.openqa.selenium.support.ui.ExpectedConditions.elementToBeClickable
 import org.openqa.selenium.support.ui.WebDriverWait
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
+
+internal fun brochureIsCurrent(
+  start: LocalDate?,
+  end: LocalDate?,
+  today: LocalDate = todayInSofia(),
+): Boolean {
+  if (start == null || end == null) {
+    return true
+  }
+  return !today.isBefore(start) && !today.isAfter(end)
+}
 
 @Log
 @Component
@@ -61,11 +73,7 @@ class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url:
           return@filter false
         }
         val range = extractDateRange(card.selectFirst("div.brochure-description")?.text())
-        val today = LocalDate.now()
-        val current =
-          range?.first == null ||
-            range.second == null ||
-            (!today.isBefore(range.first) && !today.isAfter(range.second))
+        val current = brochureIsCurrent(range?.first, range?.second)
         if (!current) {
           log.info(
             "Ignoring {} because it runs {} to {}",
@@ -148,7 +156,7 @@ class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url:
   }
 
   private fun addYearIfApplicable(input: String): String {
-    return input.replace("(\\.|(?<=\\.\\d{2}))\$".toRegex(), ".${LocalDate.now().year}")
+    return input.replace("(\\.|(?<=\\.\\d{2}))\$".toRegex(), ".${todayInSofia().year}")
   }
 
   private fun clickDownloadButton(waitDriver: WebDriverWait, downloadSelector: By) {

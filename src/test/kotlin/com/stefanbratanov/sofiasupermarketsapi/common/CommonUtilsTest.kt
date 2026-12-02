@@ -3,6 +3,8 @@ package com.stefanbratanov.sofiasupermarketsapi.common
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.jupiter.api.Test
 
 internal class CommonUtilsTest {
@@ -18,5 +20,10 @@ internal class CommonUtilsTest {
     assertThat(normalizePrice("7.49ЛВ.*")).isEqualTo(7.49)
     assertThat(normalizePrice("0,99")).isEqualTo(0.99)
     assertThat(normalizePrice(null)).isNull()
+  }
+
+  @Test
+  fun `today follows the sofia calendar`() {
+    assertThat(todayInSofia()).isEqualTo(LocalDate.now(ZoneId.of("Europe/Sofia")))
   }
 }
