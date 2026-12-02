@@ -39,14 +39,27 @@ class TMarketProductsExtractor : UrlProductsExtractor {
           }
         }
 
-      var price = it.selectFirst("._product-price-compare")
-      var oldPrice = it.selectFirst("._product-price-old")
-
-      if (price?.hasText() == false) {
-        val onlyPrice = it.selectFirst(".price")
-        price = onlyPrice
-        oldPrice = null
-      }
+      val oldPriceElement = it.selectFirst("._product-price-old")
+      val currentEuro =
+        it.select(".bgn2eur-primary-currency").firstOrNull { span ->
+          span.parents().none { parent -> parent.hasClass("_product-price-old") }
+        }
+      val oldEuro = oldPriceElement?.selectFirst(".bgn2eur-primary-currency")
+      val compare = it.selectFirst("._product-price-compare")
+      val price =
+        currentEuro
+          ?: if (compare?.hasText() == true) {
+            compare
+          } else {
+            it.selectFirst(".price")
+          }
+      val oldPrice =
+        oldEuro
+          ?: if (currentEuro == null && compare?.hasText() != true) {
+            null
+          } else {
+            oldPriceElement
+          }
 
       val picUrl =
         it

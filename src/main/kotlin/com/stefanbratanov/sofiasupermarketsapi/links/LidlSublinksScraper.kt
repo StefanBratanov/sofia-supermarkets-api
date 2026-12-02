@@ -12,17 +12,16 @@ import org.springframework.stereotype.Component
 @Component
 class LidlSublinksScraper(@Value("\${lidl.base.url}") private val baseUrl: URL) : SublinksScraper {
 
-  private val sublinksToAccept =
-    listOf("niska-tsena-visoko-kachestvo".toRegex(), "lidl-plus".toRegex())
+  private val campaignPath = "/c/.+/a\\d+".toRegex()
 
   override fun getSublinks(): List<URL> {
     log.info("Scraping {} for sublinks", baseUrl)
 
     return getHtmlDocument(baseUrl)
-      .select("li.AHeroStageItems__Item > a")
+      .select("[class*=AHeroStage__Body-Current] a[href]")
       .mapNotNull {
         val href = it.attr("href")
-        if (sublinksToAccept.none { rgx -> href.contains(rgx) }) {
+        if (!href.contains(campaignPath) || href.contains("/l/")) {
           null
         } else {
           baseUrl.toURI().resolve(href).toURL()

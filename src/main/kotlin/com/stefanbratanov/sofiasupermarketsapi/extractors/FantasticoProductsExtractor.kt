@@ -14,6 +14,8 @@ import java.nio.file.Path
 import org.apache.commons.lang3.StringUtils
 import org.apache.commons.lang3.StringUtils.normalizeSpace
 import org.apache.logging.log4j.util.Strings
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.text.PDFTextStripper
 import org.springframework.stereotype.Component
 
 @Log
@@ -61,17 +63,9 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
       "цена за периода.*г\\.".toRegex(RegexOption.IGNORE_CASE),
     )
 
-  private val productSectionResolver: Map<ProductSection, (TextWithCoordinates) -> Boolean> =
+  private val sharedSections: Map<ProductSection, (TextWithCoordinates) -> Boolean> =
     mapOf(
-      OLD_PRICE to { twc -> twc.text!!.matches("\\d{1,2}\\.\\d{2}".toRegex()) },
-      NEW_PRICE_LEGACY to { twc -> twc.text!!.matches("\\d{3,4}(\\*?)".toRegex()) },
-      NEW_PRICE to
-        { twc ->
-          twc.text!!.matches("\\d{1,2}(\\*?)".toRegex()) &&
-            twc.font?.name?.contains(bebasNeueRegex) == true
-        },
       DISCOUNT to { twc -> twc.text!!.matches("-?\\d{1,2}%".toRegex()) },
-      CURRENCY to { twc -> twc.text!!.contains("лв|") },
       QUANTITY to
         { twc ->
           twc.text!!.contains("\\d+\\s*(мл|г|л|бр|см)".toRegex(RegexOption.IGNORE_CASE))
@@ -80,12 +74,39 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
       UNKNOWN to { true },
     )
 
+  // Leva brochures: offer is integer cents, previous price is a decimal.
+  private val levaSectionResolver: Map<ProductSection, (TextWithCoordinates) -> Boolean> =
+    mapOf<ProductSection, (TextWithCoordinates) -> Boolean>(
+      OLD_PRICE to { twc -> twc.text!!.matches("\\d{1,2}\\.\\d{2}".toRegex()) },
+      NEW_PRICE_LEGACY to { twc -> twc.text!!.matches("\\d{3,4}(\\*?)".toRegex()) },
+      NEW_PRICE to
+        { twc ->
+          twc.text!!.matches("\\d{1,2}(\\*?)".toRegex()) &&
+            twc.font?.name?.contains(bebasNeueRegex) == true
+        },
+      CURRENCY to { twc -> twc.text!!.contains("лв|") },
+    ) + sharedSections
+
+  // Euro brochures print both amounts as decimals in Bebas, next to "€|бр.".
+  private val euroSectionResolver: Map<ProductSection, (TextWithCoordinates) -> Boolean> =
+    mapOf<ProductSection, (TextWithCoordinates) -> Boolean>(
+      OLD_PRICE to { _ -> false },
+      NEW_PRICE_LEGACY to { _ -> false },
+      NEW_PRICE to
+        { twc ->
+          twc.text!!.matches("\\d{1,3}[.,]\\d{2}".toRegex()) &&
+            twc.font?.name?.contains(bebasNeueRegex) == true
+        },
+      CURRENCY to { twc -> twc.text!!.contains("€|") },
+    ) + sharedSections
+
   override fun extract(pdf: Path): List<Product> {
     log.info("Processing Fantastico PDF: {}", pdf.fileName)
 
     val pdfDoc = getPDocument(pdf)
+    val euroBrochure = usesEuroPrices(pdfDoc)
     val initialCenterPredicate: (TextWithCoordinates) -> Boolean = {
-      it.text?.contains("лв|") == true
+      if (euroBrochure) it.text?.contains("€|") == true else it.text?.contains("лв|") == true
     }
     val pageProductsExtractor =
       PdfPageProductsExtractor(
@@ -93,7 +114,7 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
         regexesToIgnore,
         fontsToKeep,
         initialCenterPredicate,
-        productSectionResolver,
+        if (euroBrochure) euroSectionResolver else levaSectionResolver,
       )
 
     val products =
@@ -127,7 +148,7 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
 
             Product(
                 name = normalizeSpace(name),
-                price = normalizePrice(newPrice)?.div(100),
+                price = priceInEuro(newPrice),
                 oldPrice = normalizePrice(oldPrice),
                 quantity = normalizeSpace(quantity),
               )
@@ -139,6 +160,19 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
     pdfDoc.close()
 
     return products
+  }
+
+  private fun usesEuroPrices(pdfDoc: PDDocument): Boolean {
+    val stripper = PDFTextStripper()
+    return stripper.getText(pdfDoc).contains("€|")
+  }
+
+  private fun priceInEuro(rawPrice: String?): Double? {
+    val normalized = normalizePrice(rawPrice) ?: return null
+    // Legacy brochures store the offer as integer cents ("1499" -> 14.99).
+    // Euro brochures already print a decimal amount ("1.29").
+    val alreadyDecimal = rawPrice?.contains('.') == true || rawPrice?.contains(',') == true
+    return if (alreadyDecimal) normalized else normalized.div(100)
   }
 
   private fun getName(cluster: List<Pair<ProductSection, TextWithCoordinates>>): String {

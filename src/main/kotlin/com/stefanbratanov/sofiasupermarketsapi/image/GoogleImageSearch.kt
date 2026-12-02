@@ -8,6 +8,7 @@ import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -17,6 +18,8 @@ import java.util.Objects.nonNull
 import me.xdrop.fuzzywuzzy.FuzzySearch
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.http.HttpEntity
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -29,6 +32,7 @@ import org.springframework.web.client.RestTemplate
 class GoogleImageSearch(
   @Value("\${google.image.search.url}") private val googleImageSearchUrl: String,
   @Value("\${google.custom.search.url}") private val googleSearchUrl: String,
+  @Value("\${image.fallback.url:}") private val imageFallbackUrl: String,
   private val productImageRepository: ProductImageRepository,
   private val restTemplate: RestTemplate = RestTemplate(),
   private val urlValidator: UrlValidator = UrlValidator(),
@@ -38,6 +42,8 @@ class GoogleImageSearch(
   private val minHeight: Double = 200.0
 
   private val imagesRegex = "\\[\"([^,]*)\",\\s*(\\d+),\\s*(\\d+)]".toRegex()
+
+  private val fallbackImageRegex = """"(?:thumburl|url)"\s*:\s*"(https:[^"]+)"""".toRegex()
 
   private val urlIgnore =
     listOf("https://encrypted", "x-raw-image:").map { it.toRegex(RegexOption.IGNORE_CASE) }
@@ -97,7 +103,7 @@ class GoogleImageSearch(
       log.error(
         "There was an error querying for an image for $query from Google: ${response.statusCode}"
       )
-      return null
+      return saveFallback(query, useDatabase)
     }
 
     val imageLink =
@@ -110,13 +116,46 @@ class GoogleImageSearch(
           val sizeIsGood = it.image.width >= minWidth && it.image.height >= minHeight
           sizeIsGood && it.fileFormat?.equals("image/", ignoreCase = true) == false
         }
-        ?.link
+        ?.link ?: return saveFallback(query, useDatabase)
 
     if (useDatabase) {
       saveImageToDatabase(query, imageLink)
     }
 
     return imageLink
+  }
+
+  private fun saveFallback(query: String, useDatabase: Boolean): String? {
+    val fallback = fallbackImage(query)
+    if (useDatabase && nonNull(fallback)) {
+      saveImageToDatabase(query, fallback)
+    }
+    return fallback
+  }
+
+  private fun fallbackImage(query: String): String? {
+    if (imageFallbackUrl.isBlank()) {
+      return null
+    }
+    return try {
+      val requestUrl = imageFallbackUrl + URLEncoder.encode(query, StandardCharsets.UTF_8)
+      val headers =
+        HttpHeaders().apply {
+          set(HttpHeaders.USER_AGENT, "SofiaSupermarketsApi/1.0 (https://naoferta.net)")
+          set(HttpHeaders.ACCEPT, "application/json")
+        }
+      val body =
+        restTemplate
+          .exchange(URI(requestUrl), HttpMethod.GET, HttpEntity<Void>(headers), String::class.java)
+          .body
+          .orEmpty()
+      fallbackImageRegex.find(body)?.groupValues?.get(1)?.replace("\\/", "/")?.takeUnless {
+        it.contains(".pdf", ignoreCase = true)
+      }
+    } catch (ex: Exception) {
+      log.error("Error querying image fallback for {}", query, ex)
+      null
+    }
   }
 
   fun findImage(html: String): String? {

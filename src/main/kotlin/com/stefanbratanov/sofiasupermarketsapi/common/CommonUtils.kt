@@ -11,19 +11,41 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.springframework.http.HttpStatus
 
+private val euroTokenRegex = "(?:€|евро(?!\\p{L}))".toRegex(IGNORE_CASE)
+private val amountRegex = "\\d+(?:[.,]\\d+)?".toRegex()
+
 fun normalizePrice(price: String?): Double? {
+  if (price.isNullOrBlank()) {
+    return null
+  }
+  // Live offers print euro first ("0,89 €", "2.55€*", "6,64 € 12,99 лв.").
+  // Older strings that only say "лв", or a bare number, stay as they are.
+  val euroMatch = euroTokenRegex.find(price)
+  if (euroMatch != null) {
+    val beforeEuro = price.substring(0, euroMatch.range.first)
+    val amount =
+      amountRegex.findAll(beforeEuro).lastOrNull()?.value
+        ?: amountRegex.find(price.substring(euroMatch.range.last + 1))?.value
+    return amount?.replace(',', '.')?.toDoubleOrNull()
+  }
   return price
-    ?.replace("(лв|\\*).*".toRegex(IGNORE_CASE), "")
-    ?.replace(',', '.')
-    ?.trim()
-    ?.toDoubleOrNull()
+    .replace("(лв|\\*).*".toRegex(IGNORE_CASE), "")
+    .replace(',', '.')
+    .trim()
+    .toDoubleOrNull()
 }
 
 fun getHtmlDocument(url: URL, maxBodySize: Int? = null): Document {
   if (url.protocol == "file") {
     return Jsoup.parse(Paths.get(url.toURI()).toFile(), StandardCharsets.UTF_8.name())
   }
-  val connection = Jsoup.connect(url.toExternalForm()).timeout(6000)
+  val connection =
+    Jsoup.connect(url.toExternalForm())
+      .timeout(6000)
+      .userAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      )
+      .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
   maxBodySize?.let { connection.maxBodySize(it) }
   return connection.get()
 }

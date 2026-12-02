@@ -3,6 +3,7 @@ package com.stefanbratanov.sofiasupermarketsapi.pdf
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
 import com.stefanbratanov.sofiasupermarketsapi.common.concatenate
+import com.stefanbratanov.sofiasupermarketsapi.common.normalizePrice
 import com.stefanbratanov.sofiasupermarketsapi.ml.KMeansWithInitialCenters
 import com.stefanbratanov.sofiasupermarketsapi.pdf.ProductSection.NAME
 import com.stefanbratanov.sofiasupermarketsapi.pdf.ProductSection.NEW_PRICE
@@ -197,6 +198,15 @@ class PdfPageProductsExtractor(
     newPrices: List<Pair<ProductSection, TextWithCoordinates>>,
     clusterWithSections: List<Pair<ProductSection, TextWithCoordinates>>,
   ): Pair<String, TextWithCoordinates?> {
+    if (newPrices.all { isDecimalPrice(it.second.text) }) {
+      val sorted = newPrices.sortedBy { normalizePrice(it.second.text) ?: Double.MAX_VALUE }
+      val current = sorted.first().second.text.orEmpty().trim()
+      val previous =
+        sorted.last().second.takeIf {
+          sorted.size > 1 && normalizePrice(it.text) != normalizePrice(current)
+        }
+      return Pair(current, previous)
+    }
     val sizeOfNewPrices = newPrices.size
     if (sizeOfNewPrices == 2) {
       return Pair(newPrices.joinToString(separator = "") { it.second.text.orEmpty().trim() }, null)
@@ -216,6 +226,10 @@ class PdfPageProductsExtractor(
       )
     }
     return Pair(combineTwoCloseToEachOtherPrices(newPrices), null)
+  }
+
+  private fun isDecimalPrice(text: String?): Boolean {
+    return text?.contains('.') == true || text?.contains(',') == true
   }
 
   private fun getNameCoordinates(

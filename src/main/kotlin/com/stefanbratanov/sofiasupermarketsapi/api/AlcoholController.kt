@@ -39,7 +39,7 @@ class AlcoholController(
   private val tMarketCategoryResolver =
     mapOf(Beer to bira, Wine to vino, Other to cider).mapValues { it.value.toRegex(IGNORE_CASE) }
 
-  private val kauflandDrinksCategoryRegex = "Алкохол".toRegex(IGNORE_CASE)
+  private val kauflandDrinksCategoryRegex = "Алкохол|Бира".toRegex(IGNORE_CASE)
 
   private val alcoholCategoryResolvers =
     mapOf(
@@ -185,7 +185,10 @@ class AlcoholController(
             // products in additional pages have blank category
             product.category?.isBlank() == true
         }
-        ?.mapNotNull { product -> alcoholProductOrNull(product) }
+        ?.mapNotNull { product ->
+          val beerBrochure = product.category?.contains("Бира".toRegex(IGNORE_CASE)) == true
+          alcoholProductOrNull(product, if (beerBrochure) Beer else null)
+        }
 
     return productStore.copy(products = filteredProducts)
   }

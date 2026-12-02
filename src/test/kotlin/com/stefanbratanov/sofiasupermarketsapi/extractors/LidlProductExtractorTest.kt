@@ -24,8 +24,8 @@ internal class LidlProductExtractorTest {
       Product(
         name = "Розе Престиж",
         quantity = "0.75 l/опаковка",
-        price = 7.49,
-        oldPrice = 9.99,
+        price = 3.83,
+        oldPrice = 5.11,
         category = null,
         picUrl = null,
       )

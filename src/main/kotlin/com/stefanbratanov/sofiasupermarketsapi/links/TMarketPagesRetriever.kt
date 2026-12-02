@@ -38,7 +38,11 @@ class TMarketPagesRetriever {
       val document = getHtmlDocument(url)
       val firstProduct = document.selectFirst("._products-list > div[data-box=product]")
       val hasProducts = !document.select("div._notification > p").text().contains("Няма продукти")
-      hasProducts && firstProduct?.select("._product-price-compare")?.hasText() == true
+      val hasPrice =
+        firstProduct
+          ?.select(".bgn2eur-primary-currency, ._product-price-compare, span.price")
+          ?.hasText() == true
+      hasProducts && hasPrice
     } catch (ex: Exception) {
       false
     }

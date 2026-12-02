@@ -22,7 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.TestPropertySource
 
 @SpringBootTest(classes = [GoogleImageSearch::class])
-@TestPropertySource(properties = ["google.image.search.url=http://foo.bar"])
+@TestPropertySource(properties = ["google.image.search.url=http://foo.bar", "image.fallback.url="])
 @MockServerTest("google.custom.search.url=http://localhost:\${mockServerPort}/search?test=test")
 internal class GoogleImageSearchTest {
 

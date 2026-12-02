@@ -13,6 +13,7 @@ import java.util.*
 import kotlin.text.RegexOption.IGNORE_CASE
 import org.apache.commons.lang3.StringUtils.normalizeSpace
 import org.apache.commons.lang3.math.NumberUtils
+import org.jsoup.nodes.Element
 import org.springframework.stereotype.Component
 
 @Log
@@ -74,14 +75,22 @@ class BillaProductsExtractor : UrlProductsExtractor {
       }
       .map {
         val productName = it.select(".actualProduct").text()
-        val oldPrice = it.select(priceClass).first()?.text()
-        // price tag in лв is in 3rd place (last is EUR)
-        val price = it.select(priceClass).getOrNull(2)?.text()
+        val euroPrices = euroPrices(it)
+        val price: Double?
+        val oldPrice: Double?
+        if (euroPrices.isNotEmpty()) {
+          price = euroPrices.last()
+          oldPrice = if (euroPrices.size > 1) euroPrices.first() else null
+        } else {
+          // Older brochures only print leva: previous price, then the offer.
+          oldPrice = it.select(priceClass).firstOrNull()?.text()?.toDoubleOrNull()
+          price = it.select(priceClass).getOrNull(2)?.text()?.toDoubleOrNull()
+        }
 
         Product(
           name = productName,
-          price = price?.toDouble(),
-          oldPrice = oldPrice?.toDouble(),
+          price = price,
+          oldPrice = oldPrice,
           validFrom = dateRange?.elementAtOrNull(0),
           validUntil = dateRange?.elementAtOrNull(1),
         )
@@ -98,5 +107,19 @@ class BillaProductsExtractor : UrlProductsExtractor {
         )
       }
       .toList()
+  }
+
+  private fun euroPrices(product: Element): List<Double> {
+    return product.select(".price").mapNotNull { span ->
+      val currency =
+        (span.nextElementSibling()?.takeIf { sibling -> sibling.hasClass("currency") }
+            ?: span.selectFirst(".currency"))
+          ?.text()
+          .orEmpty()
+      if (!currency.contains("€") && !currency.contains("евро", ignoreCase = true)) {
+        return@mapNotNull null
+      }
+      "\\d+(?:[.,]\\d+)?".toRegex().find(span.text())?.value?.replace(',', '.')?.toDoubleOrNull()
+    }
   }
 }
