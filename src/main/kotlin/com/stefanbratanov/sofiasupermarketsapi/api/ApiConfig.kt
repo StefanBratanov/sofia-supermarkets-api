@@ -29,7 +29,7 @@ class ApiConfig(val buildProperties: BuildProperties) : WebMvcConfigurer {
           .description("API за извличане на информация за продукти от супермаркети в София")
           .version(buildProperties.version)
           .contact(Contact().email("stefan.bratanov93@gmail.com"))
-          .license(License().name("Apache 2.0").url("http://www.apache.org/licenses/LICENSE-2.0"))
+          .license(License().name("Apache 2.0").url("https://www.apache.org/licenses/LICENSE-2.0"))
           .termsOfService("urn:tos")
       )
   }
