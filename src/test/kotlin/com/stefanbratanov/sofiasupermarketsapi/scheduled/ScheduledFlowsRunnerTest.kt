@@ -6,7 +6,6 @@ import com.stefanbratanov.sofiasupermarketsapi.flows.FantasticoFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.FlowsConfig
 import com.stefanbratanov.sofiasupermarketsapi.flows.KauflandFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.LidlFlow
-import com.stefanbratanov.sofiasupermarketsapi.flows.TMarketFlow
 import io.mockk.justRun
 import io.mockk.verifyAll
 import org.junit.jupiter.api.Test
@@ -27,8 +26,6 @@ internal class ScheduledFlowsRunnerTest {
 
   @MockkBean lateinit var fantasticoFlow: FantasticoFlow
 
-  @MockkBean lateinit var tMarketFlow: TMarketFlow
-
   @Autowired lateinit var underTest: ScheduledFlowsRunner
 
   @Test
@@ -37,7 +34,6 @@ internal class ScheduledFlowsRunnerTest {
     justRun { kauflandFlow.runSafely() }
     justRun { lidlFlow.runSafely() }
     justRun { fantasticoFlow.runSafely() }
-    justRun { tMarketFlow.runSafely() }
 
     underTest.runFlows()
 
@@ -46,7 +42,6 @@ internal class ScheduledFlowsRunnerTest {
       kauflandFlow.runSafely()
       lidlFlow.runSafely()
       fantasticoFlow.runSafely()
-      tMarketFlow.runSafely()
     }
   }
 }

@@ -6,7 +6,6 @@ import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket.BILLA
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket.FANTASTICO
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket.KAUFLAND
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket.LIDL
-import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket.TMARKET
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
@@ -16,17 +15,17 @@ class FlowsConfig(
   val kauflandFlow: KauflandFlow,
   val lidlFlow: LidlFlow,
   val fantasticoFlow: FantasticoFlow,
-  val tMarketFlow: TMarketFlow,
 ) {
 
   @Bean
   fun flows(): Map<Supermarket, SupermarketFlow> {
+    // T-Market's catalog is hundreds of product pages and takes about 10 minutes
+    // on the 1GB VM. Leave it out of the scheduled run until that source is smaller.
     return mapOf(
       BILLA to billaFlow,
       KAUFLAND to kauflandFlow,
       LIDL to lidlFlow,
       FANTASTICO to fantasticoFlow,
-      TMARKET to tMarketFlow,
     )
   }
 }
