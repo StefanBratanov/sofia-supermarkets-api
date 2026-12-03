@@ -59,6 +59,22 @@ class AlcoholController(
 
   private val kauflandDrinksCategoryRegex = "Алкохол|Бира".toRegex(IGNORE_CASE)
 
+  // Kaufland's "Бира" offer group also holds multipack soft drinks. These do not default to beer.
+  private val kauflandSoftDrinkRegexes =
+    listOf(
+        "(?<!\\p{L})сок(?!\\p{L})",
+        "нектар",
+        "плодова\\s+напитка",
+        "енергийна\\s+напитка",
+        "(?<!\\p{L})вода(?!\\p{L})",
+        "(?<!\\p{L})(?:cola|кола)(?!\\p{L})",
+        "fanta",
+        "pepsi",
+        "mirinda",
+        "red\\s*bull",
+      )
+      .map { it.toRegex(IGNORE_CASE) }
+
   private val alcoholCategoryResolvers =
     mapOf(
         Beer to listOf("бира", "beer", "^пиво\\s+", "\\s+пиво\\s+", "\\s+пиво\$"),
@@ -205,7 +221,8 @@ class AlcoholController(
         }
         ?.mapNotNull { product ->
           val beerBrochure = product.category?.contains("Бира".toRegex(IGNORE_CASE)) == true
-          alcoholProductOrNull(product, if (beerBrochure) Beer else null)
+          val softDrink = kauflandSoftDrinkRegexes.any { product.name.contains(it) }
+          alcoholProductOrNull(product, if (beerBrochure && !softDrink) Beer else null)
         }
 
     return productStore.copy(products = filteredProducts)
