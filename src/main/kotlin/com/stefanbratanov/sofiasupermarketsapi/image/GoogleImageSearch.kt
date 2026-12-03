@@ -76,6 +76,7 @@ class GoogleImageSearch(
 
   private val braveLock = Any()
   private var nextBraveRequestAt = 0L
+  private var braveBlockedOn: LocalDate? = null
   private val customSearchLock = Any()
   private var customSearchBlockedOn: LocalDate? = null
 
@@ -221,8 +222,18 @@ class GoogleImageSearch(
     return saveFallback(cacheKey, webQuery, useDatabase)
   }
 
+  internal fun blockBraveForToday() {
+    synchronized(braveLock) { braveBlockedOn = todayInSofia() }
+  }
+
+  private fun braveBlockedToday(): Boolean {
+    synchronized(braveLock) {
+      return braveBlockedOn == todayInSofia()
+    }
+  }
+
   private fun braveImage(query: String): String? {
-    if (braveImageSearchUrl.isBlank()) {
+    if (braveImageSearchUrl.isBlank() || braveBlockedToday()) {
       return null
     }
     log.info("Querying Brave image search for {}", query)
@@ -238,34 +249,32 @@ class GoogleImageSearch(
 
   private fun fetchBraveHtml(searchUrl: String): String? {
     synchronized(braveLock) {
-      var backoff = 2000L
-      repeat(4) {
-        val wait = nextBraveRequestAt - System.currentTimeMillis()
-        if (wait > 0) {
-          Thread.sleep(wait)
-        }
-        val response =
-          executeHtml(searchUrl) { request ->
-            request
-              .timeout(12000)
-              .userAgent(browserUserAgent)
-              .header("Accept", "text/html,application/xhtml+xml")
-              .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
-          }
-        nextBraveRequestAt = System.currentTimeMillis() + 1500
-        if (response.statusCode() == 429) {
-          log.warn("Brave image search rate limited, waiting {} ms", backoff)
-          nextBraveRequestAt = System.currentTimeMillis() + backoff
-          backoff = (backoff * 2).coerceAtMost(20000)
-          return@repeat
-        }
-        if (response.statusCode() >= 400) {
-          log.warn("Brave image search returned HTTP {}", response.statusCode())
-          return null
-        }
-        return response.body()
+      if (braveBlockedOn == todayInSofia()) {
+        return null
       }
-      return null
+      val wait = nextBraveRequestAt - System.currentTimeMillis()
+      if (wait > 0) {
+        Thread.sleep(wait)
+      }
+      val response =
+        executeHtml(searchUrl) { request ->
+          request
+            .timeout(12000)
+            .userAgent(browserUserAgent)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+        }
+      nextBraveRequestAt = System.currentTimeMillis() + 1500
+      if (response.statusCode() == 429) {
+        braveBlockedOn = todayInSofia()
+        log.warn("Brave image search is rate limited for today. Later products will use Wikimedia")
+        return null
+      }
+      if (response.statusCode() >= 400) {
+        log.warn("Brave image search returned HTTP {}", response.statusCode())
+        return null
+      }
+      return response.body()
     }
   }
 

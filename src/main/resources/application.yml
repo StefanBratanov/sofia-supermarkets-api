@@ -50,7 +50,7 @@ google:
     url: https://www.googleapis.com/customsearch/v1?key=${GOOGLE_API_KEY:}&cx=0b1305ac3733516ec&searchType=image
 
 # Google image HTML is a JavaScript page now. Custom Search is used until its daily quota
-# answers 429, then Brave and Wikimedia are used for the rest of the Sofia day.
+# answers 429, then Brave. A Brave 429 skips Brave for the rest of the Sofia day and uses Wikimedia.
 brave:
   image.search.url: https://search.brave.com/images?q=
 

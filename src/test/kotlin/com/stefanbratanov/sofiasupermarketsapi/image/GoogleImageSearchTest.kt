@@ -148,4 +148,23 @@ internal class GoogleCustomSearchQuotaTest {
       )
     }
   }
+
+  @Test
+  fun `a brave rate limit skips brave for the rest of the day`() {
+    val repository = mockk<ProductImageRepository>()
+    every { repository.findById(any()) } returns Optional.empty()
+    val search =
+      GoogleImageSearch(
+        googleImageSearchUrl = "https://www.google.bg/search?source=lnms&tbm=isch",
+        googleSearchUrl = "",
+        imageFallbackUrl = "",
+        braveImageSearchUrl = "https://search.brave.com/images?q=",
+        productImageRepository = repository,
+        cdnUploader =
+          mockk<ObjectProvider<CdnUploader>>().also { every { it.getIfAvailable() } returns null },
+      )
+    search.blockBraveForToday()
+
+    assertThat(search.search("Mezzek")).isNull()
+  }
 }
