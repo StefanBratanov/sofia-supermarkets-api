@@ -46,8 +46,11 @@ google:
   image.search:
     # Redirects to a JavaScript page (udm=2) with no image URLs, so search skips this host.
     url: https://www.google.bg/search?source=lnms&tbm=isch
+  custom.search:
+    url: https://www.googleapis.com/customsearch/v1?key=${GOOGLE_API_KEY:}&cx=0b1305ac3733516ec&searchType=image
 
-# Google image HTML is a JavaScript page now. Brave still prints the original image URL.
+# Google image HTML is a JavaScript page now. Custom Search is used until its daily quota
+# answers 429, then Brave and Wikimedia are used for the rest of the Sofia day.
 brave:
   image.search.url: https://search.brave.com/images?q=
 

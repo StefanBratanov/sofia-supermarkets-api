@@ -7,6 +7,7 @@ import com.stefanbratanov.sofiasupermarketsapi.common.browserUserAgent
 import com.stefanbratanov.sofiasupermarketsapi.common.checkIfUrlHasAcceptableHttpResponse
 import com.stefanbratanov.sofiasupermarketsapi.common.executeHtml
 import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
+import com.stefanbratanov.sofiasupermarketsapi.common.todayInSofia
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
@@ -15,23 +16,29 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
 import java.util.*
 import java.util.Base64
+import java.util.Objects.isNull
 import java.util.Objects.nonNull
 import kotlin.text.RegexOption.IGNORE_CASE
+import me.xdrop.fuzzywuzzy.FuzzySearch
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestTemplate
 
 @Log
 @Component
 class GoogleImageSearch(
   @Value("\${google.image.search.url}") private val googleImageSearchUrl: String,
+  @Value("\${google.custom.search.url:}") private val googleSearchUrl: String,
   @Value("\${image.fallback.url:}") private val imageFallbackUrl: String,
   @Value("\${brave.image.search.url:}") private val braveImageSearchUrl: String,
   private val productImageRepository: ProductImageRepository,
@@ -69,6 +76,8 @@ class GoogleImageSearch(
 
   private val braveLock = Any()
   private var nextBraveRequestAt = 0L
+  private val customSearchLock = Any()
+  private var customSearchBlockedOn: LocalDate? = null
 
   @Cacheable("productImages", unless = "#result == null")
   override fun search(query: String): String? {
@@ -100,7 +109,7 @@ class GoogleImageSearch(
     // The cache and CDN stay keyed by the original product text. Web searches use a shorter
     // line, because brochure sentences ("Произход", drinking-age notes) miss the product photo.
     val webQuery = imageWebQuery(query)
-    val fromGoogle = googleHtmlImage(webQuery)
+    val fromGoogle = googleHtmlImage(webQuery) ?: customSearchImage(webQuery)
     if (fromGoogle != null) {
       if (useDatabase) {
         saveImageToDatabase(query, fromGoogle)
@@ -143,6 +152,62 @@ class GoogleImageSearch(
       log.error("Error querying google image search. Will try Brave", ex)
       null
     }
+  }
+
+  private fun customSearchBlockedToday(): Boolean {
+    synchronized(customSearchLock) {
+      return customSearchBlockedOn == todayInSofia()
+    }
+  }
+
+  private fun customSearchImage(webQuery: String): String? {
+    if (googleSearchUrl.isBlank() || !customSearchConfigured() || customSearchBlockedToday()) {
+      return null
+    }
+    log.info("Using custom search to find an image for {} from Google", webQuery)
+    val response =
+      try {
+        restTemplate.exchange(
+          "$googleSearchUrl&q={query}",
+          HttpMethod.GET,
+          null,
+          SearchResult::class.java,
+          webQuery,
+        )
+      } catch (httpEx: HttpStatusCodeException) {
+        if (httpEx.statusCode.value() == 429) {
+          synchronized(customSearchLock) { customSearchBlockedOn = todayInSofia() }
+          log.warn(
+            "Google image quota is used for today. Later products will use Brave and Wikimedia"
+          )
+        } else {
+          log.error("Error querying google custom search: {}", httpEx.statusCode)
+        }
+        return null
+      }
+
+    if (response.statusCode != HttpStatus.OK || !response.hasBody()) {
+      log.error(
+        "There was an error querying for an image for $webQuery from Google: ${response.statusCode}"
+      )
+      return null
+    }
+
+    return response.body!!
+      .items
+      ?.sortedByDescending {
+        if (isNull(it.title)) 0 else FuzzySearch.ratio(webQuery.lowercase(), it.title!!.lowercase())
+      }
+      ?.firstOrNull {
+        val sizeIsGood = it.image.width >= minWidth && it.image.height >= minHeight
+        sizeIsGood && it.fileFormat?.equals("image/", ignoreCase = true) == false
+      }
+      ?.link
+  }
+
+  private fun customSearchConfigured(): Boolean {
+    val key = "[&?]key=([^&]*)".toRegex().find(googleSearchUrl)?.groupValues?.get(1)
+    return key == null || key.isNotBlank()
   }
 
   private fun braveOrFallback(cacheKey: String, webQuery: String, useDatabase: Boolean): String? {
@@ -297,4 +362,15 @@ class GoogleImageSearch(
     log.info("Saving image for {} to database", query)
     productImageRepository.save(toSave)
   }
+
+  data class SearchResult(val items: List<ResultItem>?)
+
+  data class ResultItem(
+    val title: String?,
+    val link: String?,
+    val fileFormat: String?,
+    val image: Image,
+  )
+
+  data class Image(val height: Double, val width: Double)
 }

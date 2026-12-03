@@ -4,21 +4,30 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import com.ninjasquad.springmockk.MockkBean
+import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.verify
 import java.util.*
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.test.context.TestPropertySource
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.RestTemplate
 
 @SpringBootTest(classes = [GoogleImageSearch::class])
 @TestPropertySource(
   properties =
     [
       "google.image.search.url=https://www.google.bg/search?source=lnms&tbm=isch",
+      "google.custom.search.url=",
       "image.fallback.url=",
       "brave.image.search.url=",
     ]
@@ -87,5 +96,56 @@ internal class GoogleImageSearchTest {
     assertThat(underTest.firstBraveImage(html))
       .isEqualTo("https://upload.wikimedia.org/wikipedia/commons/d/d8/Zagorka_Special_beer.JPG")
     assertThat(underTest.acceptableImageUrl("https://example.com/photo.svg")).isEqualTo(false)
+  }
+}
+
+internal class GoogleCustomSearchQuotaTest {
+
+  @Test
+  fun `a quota error skips custom search for the rest of the day`() {
+    val rest = mockk<RestTemplate>()
+    val repository = mockk<ProductImageRepository>()
+    every { repository.findById(any()) } returns Optional.empty()
+    val search =
+      GoogleImageSearch(
+        googleImageSearchUrl = "https://www.google.bg/search?source=lnms&tbm=isch",
+        googleSearchUrl =
+          "https://www.googleapis.com/customsearch/v1?key=test&cx=1&searchType=image",
+        imageFallbackUrl = "",
+        braveImageSearchUrl = "",
+        productImageRepository = repository,
+        cdnUploader =
+          mockk<ObjectProvider<CdnUploader>>().also { every { it.getIfAvailable() } returns null },
+        restTemplate = rest,
+      )
+    every {
+      rest.exchange(
+        any<String>(),
+        any<HttpMethod>(),
+        any(),
+        any<Class<GoogleImageSearch.SearchResult>>(),
+        any<String>(),
+      )
+    } throws
+      HttpClientErrorException.create(
+        HttpStatus.TOO_MANY_REQUESTS,
+        "Too Many Requests",
+        HttpHeaders(),
+        ByteArray(0),
+        null,
+      )
+
+    assertThat(search.search("Minkov Brothers")).isNull()
+    assertThat(search.search("Mezzek")).isNull()
+
+    verify(exactly = 1) {
+      rest.exchange(
+        any<String>(),
+        any<HttpMethod>(),
+        any(),
+        any<Class<GoogleImageSearch.SearchResult>>(),
+        any<String>(),
+      )
+    }
   }
 }
