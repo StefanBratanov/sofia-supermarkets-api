@@ -17,27 +17,21 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.Base64
-import java.util.Objects.isNull
 import java.util.Objects.nonNull
 import kotlin.text.RegexOption.IGNORE_CASE
-import me.xdrop.fuzzywuzzy.FuzzySearch
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
-import org.springframework.http.HttpStatus
-import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
-import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestTemplate
 
 @Log
 @Component
 class GoogleImageSearch(
   @Value("\${google.image.search.url}") private val googleImageSearchUrl: String,
-  @Value("\${google.custom.search.url}") private val googleSearchUrl: String,
   @Value("\${image.fallback.url:}") private val imageFallbackUrl: String,
   @Value("\${brave.image.search.url:}") private val braveImageSearchUrl: String,
   private val productImageRepository: ProductImageRepository,
@@ -106,7 +100,7 @@ class GoogleImageSearch(
     // The cache and CDN stay keyed by the original product text. Web searches use a shorter
     // line, because brochure sentences ("Произход", drinking-age notes) miss the product photo.
     val webQuery = imageWebQuery(query)
-    val fromGoogle = googleHtmlImage(webQuery) ?: customSearchImage(webQuery)
+    val fromGoogle = googleHtmlImage(webQuery)
     if (fromGoogle != null) {
       if (useDatabase) {
         saveImageToDatabase(query, fromGoogle)
@@ -135,8 +129,7 @@ class GoogleImageSearch(
   }
 
   private fun googleHtmlImage(webQuery: String): String? {
-    // tbm=isch is a JavaScript interstitial and has no image URLs. Calling it also delays
-    // the Brave lookup until that host starts returning 429.
+    // tbm=isch now redirects to udm=2 and returns a JavaScript page with no image URLs.
     if (googleImageSearchUrl.contains("tbm=isch")) {
       return null
     }
@@ -147,52 +140,9 @@ class GoogleImageSearch(
       val googleResultHtml = getHtmlDocument(URL(urlWithQuery)).html()
       findImage(googleResultHtml)
     } catch (ex: Exception) {
-      log.error("Error querying google image search. Will fallback to custom search", ex)
+      log.error("Error querying google image search. Will try Brave", ex)
       null
     }
-  }
-
-  private fun customSearchEnabled(): Boolean {
-    val key = "[&?]key=([^&]*)".toRegex().find(googleSearchUrl)?.groupValues?.get(1)
-    return key == null || key.isNotBlank()
-  }
-
-  private fun customSearchImage(webQuery: String): String? {
-    if (!customSearchEnabled()) {
-      return null
-    }
-    log.info("Using custom search to find an image for {} from Google", webQuery)
-    val response =
-      try {
-        restTemplate.exchange(
-          "$googleSearchUrl&q={query}",
-          HttpMethod.GET,
-          null,
-          SearchResult::class.java,
-          webQuery,
-        )
-      } catch (httpEx: HttpStatusCodeException) {
-        log.error("Error querying google custom search", httpEx)
-        ResponseEntity.status(httpEx.statusCode).body(null)
-      }
-
-    if (response.statusCode != HttpStatus.OK || !response.hasBody()) {
-      log.error(
-        "There was an error querying for an image for $webQuery from Google: ${response.statusCode}"
-      )
-      return null
-    }
-
-    return response.body!!
-      .items
-      ?.sortedByDescending {
-        if (isNull(it.title)) 0 else FuzzySearch.ratio(webQuery.lowercase(), it.title!!.lowercase())
-      }
-      ?.firstOrNull {
-        val sizeIsGood = it.image.width >= minWidth && it.image.height >= minHeight
-        sizeIsGood && it.fileFormat?.equals("image/", ignoreCase = true) == false
-      }
-      ?.link
   }
 
   private fun braveOrFallback(cacheKey: String, webQuery: String, useDatabase: Boolean): String? {
@@ -347,15 +297,4 @@ class GoogleImageSearch(
     log.info("Saving image for {} to database", query)
     productImageRepository.save(toSave)
   }
-
-  data class SearchResult(val items: List<ResultItem>?)
-
-  data class ResultItem(
-    val title: String?,
-    val link: String?,
-    val fileFormat: String?,
-    val image: Image,
-  )
-
-  data class Image(val height: Double, val width: Double)
 }
