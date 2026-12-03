@@ -4,8 +4,11 @@ import com.ninjasquad.springmockk.MockkBean
 import com.stefanbratanov.sofiasupermarketsapi.CachingConfig
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
+import com.stefanbratanov.sofiasupermarketsapi.model.Product
+import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
 import com.stefanbratanov.sofiasupermarketsapi.readResource
 import io.mockk.every
+import org.hamcrest.Matchers
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
@@ -87,5 +90,53 @@ internal class AlcoholControllerTest(@Autowired val mockMvc: MockMvc) {
       .andExpect(MockMvcResultMatchers.status().isOk)
       .andExpect(MockMvcResultMatchers.content().contentType(MediaType.APPLICATION_JSON))
       .andExpect(MockMvcResultMatchers.content().json(beerAndWhiskey))
+  }
+
+  @Test
+  fun `kaufland beer group keeps beers and drops soft drinks`() {
+    val beerGroup = "Бира  30.11.2026 - 06.12.2026"
+    val beers =
+      listOf(
+        "Paulaner Бира Hefeweiss 5,5% vol",
+        "Kozel Бира",
+        "Каменица Бира",
+        "La Trappe Бира различни видове",
+        // No beer word in the name: the "Бира" group still makes it a beer
+        "Heineken 5+1 х 0,5 л кен",
+      )
+    val softDrinks =
+      listOf(
+        "COCA-COLA/ FANTA",
+        "COCA-COLA различни видове",
+        "Red Bull Енергийна напитка промопакет",
+        "K-Classic Плодова напитка различни видове",
+        "K-Classic Сок мултивитамин 20%",
+        "ВЕЛИНГРАД Mинерална вода промопакет",
+        "PEPSI/MIRINDA 6 x 0,33 л кен",
+        "Devin Вода различни видове",
+      )
+    val products =
+      (beers + softDrinks).map {
+        Product(name = it, price = 1.39, oldPrice = 1.78, category = beerGroup, picUrl = "pic")
+      }
+
+    every { productStoreController.products(any()) } returns
+      listOf(ProductStore(supermarket = "Kaufland", products = products))
+
+    mockMvc
+      .perform(MockMvcRequestBuilders.get("/products/alcohol").accept(MediaType.APPLICATION_JSON))
+      .andExpect(MockMvcResultMatchers.status().isOk)
+      .andExpect(
+        MockMvcResultMatchers.jsonPath(
+          "$[0].products[*].name",
+          Matchers.containsInAnyOrder(*beers.toTypedArray()),
+        )
+      )
+      .andExpect(
+        MockMvcResultMatchers.jsonPath(
+          "$[0].products[*].category",
+          Matchers.everyItem(Matchers.`is`("Beer")),
+        )
+      )
   }
 }
