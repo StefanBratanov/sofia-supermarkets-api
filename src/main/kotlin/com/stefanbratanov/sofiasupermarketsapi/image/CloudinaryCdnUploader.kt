@@ -4,6 +4,7 @@ import com.cloudinary.Cloudinary
 import com.cloudinary.EagerTransformation
 import com.stefanbratanov.sofiasupermarketsapi.common.Log
 import com.stefanbratanov.sofiasupermarketsapi.common.Log.Companion.log
+import com.stefanbratanov.sofiasupermarketsapi.common.executeHtml
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.stereotype.Component
@@ -11,6 +12,8 @@ import org.springframework.stereotype.Component
 @Log
 @Component
 class CloudinaryCdnUploader(private val cloudinary: Cloudinary) : CdnUploader {
+
+  private val maxImageBytes = 10 * 1024 * 1024
 
   @Cacheable("cdnImages", unless = "#result == null")
   override fun findExisting(key: String): String? {
@@ -32,18 +35,51 @@ class CloudinaryCdnUploader(private val cloudinary: Cloudinary) : CdnUploader {
 
     log.info("Uploading image for {} to CDN", key)
 
-    val imageKey = cdnImageKey(key)
+    return try {
+      uploadToCloudinary(url, key)
+    } catch (ex: Exception) {
+      // Cloudinary downloads the URL from its own servers, which some image hosts refuse.
+      log.warn(
+        "CDN could not fetch {} for {} ({}). Uploading the image downloaded here instead",
+        url,
+        key,
+        ex.message,
+      )
+      val bytes = downloadImage(url) ?: throw ex
+      uploadToCloudinary(bytes, key)
+    }
+  }
+
+  private fun uploadToCloudinary(file: Any, key: String): String {
     return cloudinary
       .uploader()
       .upload(
-        url,
+        file,
         mapOf(
-          "metadata" to "image_key=$imageKey",
+          "metadata" to "image_key=${cdnImageKey(key)}",
           "folder" to "alcohol",
           "transformation" to EagerTransformation().responsiveWidth(true).height(160),
         ),
       )["secure_url"]
       as String
+  }
+
+  internal fun downloadImage(url: String): ByteArray? {
+    return try {
+      val response =
+        executeHtml(url) { request ->
+          request.maxBodySize(maxImageBytes).header("Accept", "image/*,*/*;q=0.8")
+        }
+      val contentType = response.contentType().orEmpty()
+      if (response.statusCode() != 200 || !contentType.startsWith("image/")) {
+        log.warn("Could not download image {}: HTTP {} {}", url, response.statusCode(), contentType)
+        return null
+      }
+      response.bodyAsBytes()
+    } catch (ex: Exception) {
+      log.warn("Could not download image {}: {}", url, ex.message)
+      null
+    }
   }
 
   @Suppress("UNCHECKED_CAST")

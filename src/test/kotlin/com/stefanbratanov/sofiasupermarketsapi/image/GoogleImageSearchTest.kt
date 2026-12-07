@@ -2,7 +2,9 @@ package com.stefanbratanov.sofiasupermarketsapi.image
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import com.ninjasquad.springmockk.MockkBean
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
@@ -10,8 +12,13 @@ import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.util.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -101,8 +108,9 @@ internal class GoogleImageSearchTest {
 
 internal class GoogleCustomSearchQuotaTest {
 
-  @Test
-  fun `a quota error skips custom search for the rest of the day`() {
+  @ParameterizedTest
+  @EnumSource(value = HttpStatus::class, names = ["TOO_MANY_REQUESTS", "FORBIDDEN"])
+  fun `a refused request skips custom search for the rest of the day`(status: HttpStatus) {
     val rest = mockk<RestTemplate>()
     val repository = mockk<ProductImageRepository>()
     every { repository.findById(any()) } returns Optional.empty()
@@ -128,10 +136,10 @@ internal class GoogleCustomSearchQuotaTest {
       )
     } throws
       HttpClientErrorException.create(
-        HttpStatus.TOO_MANY_REQUESTS,
-        "Too Many Requests",
+        status,
+        status.reasonPhrase,
         HttpHeaders(),
-        ByteArray(0),
+        """{"error": {"code": ${status.value()}, "message": "refused"}}""".toByteArray(),
         null,
       )
 
@@ -150,9 +158,12 @@ internal class GoogleCustomSearchQuotaTest {
   }
 
   @Test
-  fun `a brave rate limit skips brave for the rest of the day`() {
+  fun `a brave rate limit skips brave for an hour`() {
     val repository = mockk<ProductImageRepository>()
     every { repository.findById(any()) } returns Optional.empty()
+    val start = Instant.parse("2026-12-06T22:00:00Z")
+    val clock = mockk<Clock>()
+    every { clock.instant() } returns start
     val search =
       GoogleImageSearch(
         googleImageSearchUrl = "https://www.google.bg/search?source=lnms&tbm=isch",
@@ -162,9 +173,20 @@ internal class GoogleCustomSearchQuotaTest {
         productImageRepository = repository,
         cdnUploader =
           mockk<ObjectProvider<CdnUploader>>().also { every { it.getIfAvailable() } returns null },
+        clock = clock,
       )
-    search.blockBraveForToday()
+    assertThat(search.braveBlocked()).isFalse()
 
+    search.blockBraveAfterRateLimit()
+
+    assertThat(search.braveBlocked()).isTrue()
+    // Blocked, so the search returns without querying Brave
     assertThat(search.search("Mezzek")).isNull()
+
+    every { clock.instant() } returns start.plus(Duration.ofMinutes(59))
+    assertThat(search.braveBlocked()).isTrue()
+
+    every { clock.instant() } returns start.plus(Duration.ofMinutes(60))
+    assertThat(search.braveBlocked()).isFalse()
   }
 }

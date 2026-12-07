@@ -16,6 +16,9 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.util.*
 import java.util.Base64
@@ -23,6 +26,7 @@ import java.util.Objects.isNull
 import java.util.Objects.nonNull
 import kotlin.text.RegexOption.IGNORE_CASE
 import me.xdrop.fuzzywuzzy.FuzzySearch
+import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.cache.annotation.Cacheable
@@ -45,6 +49,7 @@ class GoogleImageSearch(
   private val cdnUploader: ObjectProvider<CdnUploader>,
   private val restTemplate: RestTemplate = RestTemplate(),
   private val urlValidator: UrlValidator = UrlValidator(),
+  private val clock: Clock = Clock.systemUTC(),
 ) : ImageSearch {
 
   private val minWidth: Double = 200.0
@@ -76,7 +81,9 @@ class GoogleImageSearch(
 
   private val braveLock = Any()
   private var nextBraveRequestAt = 0L
-  private var braveBlockedOn: LocalDate? = null
+  // Brave answers 429 after about 8 quick searches and lets more through later, so wait an hour.
+  private val braveBackoff = Duration.ofHours(1)
+  private var braveBlockedUntil: Instant = Instant.MIN
   private val customSearchLock = Any()
   private var customSearchBlockedOn: LocalDate? = null
 
@@ -176,13 +183,19 @@ class GoogleImageSearch(
           webQuery,
         )
       } catch (httpEx: HttpStatusCodeException) {
-        if (httpEx.statusCode.value() == 429) {
+        val status = httpEx.statusCode.value()
+        val reason = StringUtils.normalizeSpace(httpEx.responseBodyAsString).take(300)
+        if (status == 429 || status == 403) {
+          // 403 comes back for every query when the key or project is refused, so stop for
+          // the day as with a used quota.
           synchronized(customSearchLock) { customSearchBlockedOn = todayInSofia() }
           log.warn(
-            "Google image quota is used for today. Later products will use Brave and Wikimedia"
+            "Google Custom Search refused the request with HTTP {}: {}. Skipping it for the rest of the day",
+            status,
+            reason,
           )
         } else {
-          log.error("Error querying google custom search: {}", httpEx.statusCode)
+          log.error("Error querying google custom search: {} {}", httpEx.statusCode, reason)
         }
         return null
       }
@@ -222,18 +235,18 @@ class GoogleImageSearch(
     return saveFallback(cacheKey, webQuery, useDatabase)
   }
 
-  internal fun blockBraveForToday() {
-    synchronized(braveLock) { braveBlockedOn = todayInSofia() }
+  internal fun blockBraveAfterRateLimit() {
+    synchronized(braveLock) { braveBlockedUntil = clock.instant().plus(braveBackoff) }
   }
 
-  private fun braveBlockedToday(): Boolean {
+  internal fun braveBlocked(): Boolean {
     synchronized(braveLock) {
-      return braveBlockedOn == todayInSofia()
+      return clock.instant().isBefore(braveBlockedUntil)
     }
   }
 
   private fun braveImage(query: String): String? {
-    if (braveImageSearchUrl.isBlank() || braveBlockedToday()) {
+    if (braveImageSearchUrl.isBlank() || braveBlocked()) {
       return null
     }
     log.info("Querying Brave image search for {}", query)
@@ -249,7 +262,7 @@ class GoogleImageSearch(
 
   private fun fetchBraveHtml(searchUrl: String): String? {
     synchronized(braveLock) {
-      if (braveBlockedOn == todayInSofia()) {
+      if (braveBlocked()) {
         return null
       }
       val wait = nextBraveRequestAt - System.currentTimeMillis()
@@ -266,8 +279,11 @@ class GoogleImageSearch(
         }
       nextBraveRequestAt = System.currentTimeMillis() + 1500
       if (response.statusCode() == 429) {
-        braveBlockedOn = todayInSofia()
-        log.warn("Brave image search is rate limited for today. Later products will use Wikimedia")
+        blockBraveAfterRateLimit()
+        log.warn(
+          "Brave image search is rate limited. Skipping it for {} minutes",
+          braveBackoff.toMinutes(),
+        )
         return null
       }
       if (response.statusCode() >= 400) {
