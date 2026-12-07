@@ -1,6 +1,8 @@
 package com.stefanbratanov.sofiasupermarketsapi.image
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
@@ -9,19 +11,25 @@ import com.ninjasquad.springmockk.MockkBean
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
+import com.sun.net.httpserver.HttpServer
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.net.InetSocketAddress
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
@@ -180,13 +188,102 @@ internal class GoogleCustomSearchQuotaTest {
     search.blockBraveAfterRateLimit()
 
     assertThat(search.braveBlocked()).isTrue()
-    // Blocked, so the search returns without querying Brave
+    // Blocked, so the background search leaves the queued product alone
     assertThat(search.search("Mezzek")).isNull()
+    search.processNextBraveSearch()
+    assertThat(search.braveQueueSize()).isEqualTo(1)
 
     every { clock.instant() } returns start.plus(Duration.ofMinutes(59))
     assertThat(search.braveBlocked()).isTrue()
 
     every { clock.instant() } returns start.plus(Duration.ofMinutes(60))
     assertThat(search.braveBlocked()).isFalse()
+    search.stopBraveWorker()
+  }
+}
+
+internal class BraveBackgroundSearchTest {
+
+  private val zagorka =
+    "https://upload.wikimedia.org/wikipedia/commons/d/d8/Zagorka_Special_beer.JPG"
+  private val braveHtml =
+    """<img src="https://imgs.search.brave.com/abc/g:ce/aHR0cHM6Ly91cGxv/YWQud2lraW1lZGlh/Lm9yZy93aWtpcGVk/aWEvY29tbW9ucy9k/L2Q4L1phZ29ya2Ff/U3BlY2lhbF9iZWVy/LkpQRw">"""
+
+  private var braveStatus = 200
+  private val braveRequests = AtomicInteger()
+  private lateinit var server: HttpServer
+  private lateinit var search: GoogleImageSearch
+
+  private val repository = mockk<ProductImageRepository>()
+  private val saved = mutableListOf<ProductImage>()
+  private val cacheManager = ConcurrentMapCacheManager("productImages")
+
+  @BeforeEach
+  fun setUp() {
+    server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/images") { exchange ->
+      braveRequests.incrementAndGet()
+      val body = braveHtml.toByteArray()
+      exchange.responseHeaders.add("Content-Type", "text/html")
+      exchange.sendResponseHeaders(braveStatus, body.size.toLong())
+      exchange.responseBody.use { it.write(body) }
+    }
+    server.start()
+
+    every { repository.findById(any()) } returns Optional.empty()
+    every { repository.save(any()) } answers { firstArg<ProductImage>().also { saved.add(it) } }
+
+    search =
+      GoogleImageSearch(
+        googleImageSearchUrl = "https://www.google.bg/search?source=lnms&tbm=isch",
+        googleSearchUrl = "",
+        imageFallbackUrl = "",
+        braveImageSearchUrl = "http://127.0.0.1:${server.address.port}/images?q=",
+        productImageRepository = repository,
+        cdnUploader =
+          mockk<ObjectProvider<CdnUploader>>().also { every { it.getIfAvailable() } returns null },
+        cacheManager = cacheManager,
+      )
+  }
+
+  @AfterEach
+  fun tearDown() {
+    search.stopBraveWorker()
+    server.stop(0)
+  }
+
+  @Test
+  fun `a search queues brave once and the background search saves the image`() {
+    cacheManager.getCache("productImages")!!.put("Mezzek", "https://broken.example/old.jpg")
+
+    // The search returns at once and does not call Brave itself
+    assertThat(search.search("Mezzek", false)).isNull()
+    assertThat(search.search("Mezzek", false)).isNull()
+    assertThat(search.braveQueueSize()).isEqualTo(1)
+    assertThat(braveRequests.get()).isEqualTo(0)
+
+    search.processNextBraveSearch()
+
+    assertThat(braveRequests.get()).isEqualTo(1)
+    assertThat(search.braveQueueSize()).isEqualTo(0)
+    assertThat(saved).containsExactly(ProductImage("Mezzek", zagorka))
+    // The old cached URL is dropped, so the next run reads the new image from the database
+    assertThat(cacheManager.getCache("productImages")!!.get("Mezzek")).isNull()
+  }
+
+  @Test
+  fun `a brave rate limit keeps the product queued for after the backoff`() {
+    braveStatus = 429
+
+    assertThat(search.search("Mezzek", false)).isNull()
+    search.processNextBraveSearch()
+
+    assertThat(search.braveBlocked()).isTrue()
+    assertThat(search.braveQueueSize()).isEqualTo(1)
+    assertThat(saved).isEmpty()
+
+    // Still blocked: the next turn does not call Brave
+    search.processNextBraveSearch()
+    assertThat(braveRequests.get()).isEqualTo(1)
   }
 }

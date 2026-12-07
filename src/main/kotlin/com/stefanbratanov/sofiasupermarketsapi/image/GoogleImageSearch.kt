@@ -12,6 +12,7 @@ import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductImage
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductImageRepository
+import jakarta.annotation.PreDestroy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -24,11 +25,15 @@ import java.util.*
 import java.util.Base64
 import java.util.Objects.isNull
 import java.util.Objects.nonNull
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import kotlin.text.RegexOption.IGNORE_CASE
 import me.xdrop.fuzzywuzzy.FuzzySearch
 import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
@@ -47,6 +52,7 @@ class GoogleImageSearch(
   @Value("\${brave.image.search.url:}") private val braveImageSearchUrl: String,
   private val productImageRepository: ProductImageRepository,
   private val cdnUploader: ObjectProvider<CdnUploader>,
+  private val cacheManager: CacheManager? = null,
   private val restTemplate: RestTemplate = RestTemplate(),
   private val urlValidator: UrlValidator = UrlValidator(),
   private val clock: Clock = Clock.systemUTC(),
@@ -80,12 +86,41 @@ class GoogleImageSearch(
     )
 
   private val braveLock = Any()
-  private var nextBraveRequestAt = 0L
   // Brave answers 429 after about 8 quick searches and lets more through later, so wait an hour.
   private val braveBackoff = Duration.ofHours(1)
   private var braveBlockedUntil: Instant = Instant.MIN
+  // Brave searches run one at a time in the background, 30 seconds apart, so the scheduled
+  // runs and API requests never wait for them. Guarded by braveLock: product key -> web query.
+  private val braveInterval = Duration.ofSeconds(30)
+  private val braveQueue = LinkedHashMap<String, String>()
+  private val maxBraveQueue = 500
+  // Products neither Brave nor Wikimedia found are not searched again for a while.
+  private val braveMisses = HashMap<String, Instant>()
+  private val braveRetryAfterMiss = Duration.ofHours(6)
   private val customSearchLock = Any()
   private var customSearchBlockedOn: LocalDate? = null
+
+  private val braveWorker: ScheduledExecutorService? =
+    if (braveImageSearchUrl.isBlank()) {
+      null
+    } else {
+      Executors.newSingleThreadScheduledExecutor { runnable ->
+          Thread(runnable, "brave-image-search").apply { isDaemon = true }
+        }
+        .also {
+          it.scheduleWithFixedDelay(
+            { processNextBraveSearch() },
+            braveInterval.toSeconds(),
+            braveInterval.toSeconds(),
+            TimeUnit.SECONDS,
+          )
+        }
+    }
+
+  @PreDestroy
+  fun stopBraveWorker() {
+    braveWorker?.shutdownNow()
+  }
 
   @Cacheable("productImages", unless = "#result == null")
   override fun search(query: String): String? {
@@ -225,14 +260,71 @@ class GoogleImageSearch(
   }
 
   private fun braveOrFallback(cacheKey: String, webQuery: String, useDatabase: Boolean): String? {
-    val brave = braveImage(webQuery)
-    if (brave != null) {
-      if (useDatabase) {
-        saveImageToDatabase(cacheKey, brave)
-      }
-      return brave
+    if (braveImageSearchUrl.isNotBlank()) {
+      // The background search saves what it finds, and a later run reads it from the database.
+      queueBraveSearch(cacheKey, webQuery)
+      return null
     }
     return saveFallback(cacheKey, webQuery, useDatabase)
+  }
+
+  private fun queueBraveSearch(cacheKey: String, webQuery: String) {
+    synchronized(braveLock) {
+      val lastMiss = braveMisses[cacheKey]
+      if (lastMiss != null && clock.instant().isBefore(lastMiss.plus(braveRetryAfterMiss))) {
+        return
+      }
+      if (braveQueue.containsKey(cacheKey) || braveQueue.size >= maxBraveQueue) {
+        return
+      }
+      braveQueue[cacheKey] = webQuery
+      log.info("Queued a Brave image search for {} ({} waiting)", cacheKey, braveQueue.size)
+    }
+  }
+
+  internal fun braveQueueSize(): Int {
+    synchronized(braveLock) {
+      return braveQueue.size
+    }
+  }
+
+  // Runs every 30 seconds on the background thread: one Brave search, then Wikimedia if Brave
+  // finds nothing. An exception must not escape, or the executor stops scheduling the task.
+  internal fun processNextBraveSearch() {
+    try {
+      val (cacheKey, webQuery) =
+        synchronized(braveLock) {
+          val now = clock.instant()
+          braveMisses.values.removeIf { !now.isBefore(it.plus(braveRetryAfterMiss)) }
+          if (braveBlocked() || braveQueue.isEmpty()) {
+            return
+          }
+          val next = braveQueue.entries.first()
+          braveQueue.remove(next.key)
+          next.key to next.value
+        }
+
+      val image =
+        braveImage(webQuery)
+          ?: if (braveBlocked()) {
+            // Rate limited on this search: keep the product for after the backoff.
+            synchronized(braveLock) { braveQueue.putIfAbsent(cacheKey, webQuery) }
+            return
+          } else {
+            fallbackImage(webQuery)
+          }
+
+      if (image == null) {
+        synchronized(braveLock) { braveMisses[cacheKey] = clock.instant() }
+        log.info("No image found for {} on Brave or Wikimedia", cacheKey)
+        return
+      }
+      saveImageToDatabase(cacheKey, image)
+      // Drop any cached (or broken) URL so the next run reads the new image from the database.
+      cacheManager?.getCache("productImages")?.evict(cacheKey)
+    } catch (ex: Exception) {
+      log.error("Error in the background Brave image search", ex)
+    }
   }
 
   internal fun blockBraveAfterRateLimit() {
@@ -260,38 +352,32 @@ class GoogleImageSearch(
     }
   }
 
+  // Called only from the background thread, which keeps the 30 second gap between searches.
   private fun fetchBraveHtml(searchUrl: String): String? {
-    synchronized(braveLock) {
-      if (braveBlocked()) {
-        return null
-      }
-      val wait = nextBraveRequestAt - System.currentTimeMillis()
-      if (wait > 0) {
-        Thread.sleep(wait)
-      }
-      val response =
-        executeHtml(searchUrl) { request ->
-          request
-            .timeout(12000)
-            .userAgent(browserUserAgent)
-            .header("Accept", "text/html,application/xhtml+xml")
-            .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
-        }
-      nextBraveRequestAt = System.currentTimeMillis() + 1500
-      if (response.statusCode() == 429) {
-        blockBraveAfterRateLimit()
-        log.warn(
-          "Brave image search is rate limited. Skipping it for {} minutes",
-          braveBackoff.toMinutes(),
-        )
-        return null
-      }
-      if (response.statusCode() >= 400) {
-        log.warn("Brave image search returned HTTP {}", response.statusCode())
-        return null
-      }
-      return response.body()
+    if (braveBlocked()) {
+      return null
     }
+    val response =
+      executeHtml(searchUrl) { request ->
+        request
+          .timeout(12000)
+          .userAgent(browserUserAgent)
+          .header("Accept", "text/html,application/xhtml+xml")
+          .header("Accept-Language", "bg-BG,bg;q=0.9,en;q=0.8")
+      }
+    if (response.statusCode() == 429) {
+      blockBraveAfterRateLimit()
+      log.warn(
+        "Brave image search is rate limited. Skipping it for {} minutes",
+        braveBackoff.toMinutes(),
+      )
+      return null
+    }
+    if (response.statusCode() >= 400) {
+      log.warn("Brave image search returned HTTP {}", response.statusCode())
+      return null
+    }
+    return response.body()
   }
 
   internal fun firstBraveImage(html: String): String? {
