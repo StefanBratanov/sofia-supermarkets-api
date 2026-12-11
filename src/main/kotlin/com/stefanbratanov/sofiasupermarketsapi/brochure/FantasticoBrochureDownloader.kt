@@ -7,24 +7,17 @@ import com.stefanbratanov.sofiasupermarketsapi.common.getHtmlDocument
 import com.stefanbratanov.sofiasupermarketsapi.common.todayInSofia
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.BrochureDownloader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.BrochureDownloader.Brochure
-import io.github.bonigarcia.wdm.WebDriverManager
 import java.net.URI
 import java.net.URL
 import java.nio.file.Files
-import java.time.Duration
+import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter.ofPattern
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
+import kotlin.text.RegexOption.DOT_MATCHES_ALL
 import kotlin.text.RegexOption.IGNORE_CASE
-import org.openqa.selenium.By
-import org.openqa.selenium.PageLoadStrategy
-import org.openqa.selenium.chrome.ChromeDriver
-import org.openqa.selenium.chrome.ChromeOptions
-import org.openqa.selenium.support.ui.ExpectedConditions.elementToBeClickable
-import org.openqa.selenium.support.ui.WebDriverWait
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
+import tools.jackson.databind.json.JsonMapper
 
 internal fun brochureIsCurrent(
   start: LocalDate?,
@@ -37,25 +30,38 @@ internal fun brochureIsCurrent(
   return !today.isBefore(start) && !today.isAfter(end)
 }
 
+private val initialPoliciesRegex =
+  "var\\s+initialPolicies\\s*=\\s*(\\[.*?]);".toRegex(DOT_MATCHES_ALL)
+
+private val jsonMapper = JsonMapper.builder().build()
+
+/**
+ * A FlippingBook page carries signed CloudFront policies for the book's files. The PDF sits under
+ * the "-private/" prefix at common/downloads/publication.pdf, so its link can be built from the
+ * page without running the page's JavaScript in a browser.
+ */
+internal fun flippingBookPdfUrl(pageHtml: String): URL? {
+  val policiesJson = initialPoliciesRegex.find(pageHtml)?.groupValues?.get(1) ?: return null
+  val policy =
+    jsonMapper.readTree(policiesJson).firstOrNull {
+      it.path("PathPrefix").asString().endsWith("-private/")
+    } ?: return null
+  // PathPrefix has no scheme: "://d17lvj5xn8sco6.cloudfront.net/.../0071D4BF-private/".
+  // CloudFront's policy and signature are already URL-safe, so they go in as they are.
+  val prefix = policy.path("PathPrefix").asString()
+  val query =
+    listOf("Key-Pair-Id" to "KeyId", "Policy" to "Policy", "Signature" to "Signature").joinToString(
+      "&"
+    ) { (param, field) ->
+      "$param=${policy.path(field).asString()}"
+    }
+  return URI("https${prefix}common/downloads/publication.pdf?$query").toURL()
+}
+
 @Log
 @Component
 class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url: URL) :
   BrochureDownloader {
-
-  companion object {
-    val options: ChromeOptions
-
-    init {
-      WebDriverManager.chromedriver().setup()
-      options = ChromeOptions()
-      options.addArguments("--headless=new")
-      options.addArguments("--disable-gpu")
-      options.addArguments("--window-size=1920,1200")
-      options.addArguments("--no-sandbox")
-      options.addArguments("--disable-dev-shm-usage")
-      options.setPageLoadStrategy(PageLoadStrategy.NONE)
-    }
-  }
 
   private val yearPattern = ofPattern("d.MM.yyyy")
 
@@ -89,52 +95,47 @@ class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url:
       return emptyList()
     }
 
-    val driver = ChromeDriver(options)
-    val waitDriver = WebDriverWait(driver, Duration.ofSeconds(30))
+    return brochures.mapNotNull {
+      val brochureDescription = it.selectFirst("div.brochure-description")?.text()
+      val dateRange = extractDateRange(brochureDescription)
+      log.info("Fantastico brochure is valid from ${dateRange?.first} until ${dateRange?.second}")
 
-    return try {
-      brochures.map {
-        val brochureTitle = it.selectFirst("p.brochure-title")?.text()
-        val brochureDescription = it.selectFirst("div.brochure-description")?.text()
-        val dateRange = extractDateRange(brochureDescription)
-        log.info("Fantastico brochure is valid from ${dateRange?.first} until ${dateRange?.second}")
-
-        val flippingBookUrl = it.attr("data-url")
-
-        // loading the flipping book
-        for (attempt in 1..3) try {
-          log.info("Loading flipping book from {}", flippingBookUrl)
-          driver.get(flippingBookUrl)
-          break
-        } catch (_: TimeoutException) {
-          if (attempt != 3) {
-            log.warn("Retrying loading flipping book due to timeout...")
-          }
+      val flippingBookUrl = it.attr("data-url")
+      try {
+        downloadFlippingBook(flippingBookUrl)?.let { path ->
+          Brochure(path, dateRange?.first, dateRange?.second)
         }
-
-        val downloadSelector =
-          By.cssSelector("a[aria-label=\"Download the flipbook as a PDF file\"]")
-
-        clickDownloadButton(waitDriver, downloadSelector)
-
-        val downloadUrl = URI(driver.findElement(downloadSelector).getDomProperty("href")!!).toURL()
-
-        log.info("Downloading brochure from {}", downloadUrl)
-
-        val tempDirectory = Files.createTempDirectory("brochures-download")
-
-        val downloadPath =
-          tempDirectory.resolve("${brochureTitle}_${System.currentTimeMillis()}.pdf")
-
-        val downloadedBytes = copyURLToFile(downloadUrl, downloadPath)
-
-        log.info("Downloaded brochure to {} ({} bytes)", downloadPath, downloadedBytes)
-
-        Brochure(downloadPath, dateRange?.first, dateRange?.second)
+      } catch (ex: Exception) {
+        // One brochure failing should not lose the others.
+        log.error("Could not download the Fantastico brochure at {}", flippingBookUrl, ex)
+        null
       }
-    } finally {
-      driver.quit()
     }
+  }
+
+  private fun downloadFlippingBook(flippingBookUrl: String): Path? {
+    log.info("Reading flipping book page {}", flippingBookUrl)
+    val pageScripts =
+      getHtmlDocument(URI(flippingBookUrl).toURL()).select("script").joinToString("\n") {
+        it.data()
+      }
+    val downloadUrl = flippingBookPdfUrl(pageScripts)
+    if (downloadUrl == null) {
+      log.warn("No PDF download link on flipping book page {}", flippingBookUrl)
+      return null
+    }
+
+    log.info("Downloading brochure from {}", downloadUrl)
+    val downloadPath = Files.createTempFile("fantastico-brochure-", ".pdf")
+    val downloadedBytes =
+      try {
+        copyURLToFile(downloadUrl, downloadPath)
+      } catch (ex: Exception) {
+        Files.deleteIfExists(downloadPath)
+        throw ex
+      }
+    log.info("Downloaded brochure to {} ({} bytes)", downloadPath, downloadedBytes)
+    return downloadPath
   }
 
   private fun extractDateRange(description: String?): Pair<LocalDate?, LocalDate?>? {
@@ -157,15 +158,5 @@ class FantasticoBrochureDownloader(@Value("\${fantastico.url}") private val url:
 
   private fun addYearIfApplicable(input: String): String {
     return input.replace("(\\.|(?<=\\.\\d{2}))\$".toRegex(), ".${todayInSofia().year}")
-  }
-
-  private fun clickDownloadButton(waitDriver: WebDriverWait, downloadSelector: By) {
-    log.info("Trying to click download button")
-    val popupWindowSelector = By.cssSelector("button[title=\"Download\"]")
-    waitDriver.until(elementToBeClickable(popupWindowSelector)).click()
-    waitDriver.until(elementToBeClickable(downloadSelector)).click()
-    log.info("Clicked download button")
-    // sleep a bit after clicking
-    TimeUnit.SECONDS.sleep(2)
   }
 }

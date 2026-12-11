@@ -103,7 +103,11 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
   override fun extract(pdf: Path): List<Product> {
     log.info("Processing Fantastico PDF: {}", pdf.fileName)
 
-    val pdfDoc = getPDocument(pdf)
+    // use {} closes the PDF even when extraction fails
+    return getPDocument(pdf).use { pdfDoc -> extract(pdfDoc) }
+  }
+
+  private fun extract(pdfDoc: PDDocument): List<Product> {
     val euroBrochure = usesEuroPrices(pdfDoc)
     val initialCenterPredicate: (TextWithCoordinates) -> Boolean = {
       if (euroBrochure) it.text?.contains("€|") == true else it.text?.contains("лв|") == true
@@ -156,8 +160,6 @@ class FantasticoProductsExtractor : PdfProductsExtractor {
           }
         }
         .toList()
-
-    pdfDoc.close()
 
     return products
   }

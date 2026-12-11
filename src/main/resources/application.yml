@@ -16,7 +16,8 @@ management:
     web.exposure.include: "*"
 
 flows.runner:
-  cron: "0 0/30 * * * ?"
+  # Hourly: brochures change about weekly, and each run downloads and parses every store.
+  cron: "0 0 * * * ?"
 
 alcohol.retriever:
   cron: "0 0/10 * * * ?"

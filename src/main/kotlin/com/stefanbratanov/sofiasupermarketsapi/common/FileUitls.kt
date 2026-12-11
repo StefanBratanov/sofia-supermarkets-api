@@ -1,6 +1,7 @@
 package com.stefanbratanov.sofiasupermarketsapi.common
 
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URL
 import java.nio.file.Path
 import kotlin.io.path.fileSize
@@ -8,7 +9,6 @@ import org.apache.hc.client5.http.classic.methods.HttpGet
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder
 
 fun copyURLToFile(source: URL, destination: Path): Long {
-  val client = HttpClientBuilder.create().disableContentCompression().build()
   val request =
     HttpGet(source.toURI()).apply {
       setHeader(
@@ -17,10 +17,16 @@ fun copyURLToFile(source: URL, destination: Path): Long {
       )
     }
 
-  client.execute(request) {
-    it.entity!!.content.use { inputStream ->
-      FileOutputStream(destination.toFile()).use { outputStream ->
-        inputStream.copyTo(outputStream)
+  // Closing the client frees its connection pool, which otherwise stays behind after each download.
+  HttpClientBuilder.create().disableContentCompression().build().use { client ->
+    client.execute(request) {
+      if (it.code != 200) {
+        throw IOException("Downloading $source returned HTTP ${it.code}")
+      }
+      it.entity!!.content.use { inputStream ->
+        FileOutputStream(destination.toFile()).use { outputStream ->
+          inputStream.copyTo(outputStream)
+        }
       }
     }
   }

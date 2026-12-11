@@ -41,7 +41,7 @@ class FantasticoFlow(
   private fun productsFromPdf(): List<Product> {
     return try {
       val brochures = fantasticoBrochureDownloader.download()
-      val products =
+      try {
         brochures
           .map {
             pdfProductsExtractor.extract(it.path).map { product ->
@@ -49,8 +49,9 @@ class FantasticoFlow(
             }
           }
           .flatten()
-      brochures.forEach { Files.deleteIfExists(it.path) }
-      products
+      } finally {
+        brochures.forEach { Files.deleteIfExists(it.path) }
+      }
     } catch (ex: Exception) {
       log.error("Fantastico PDF brochure failed", ex)
       emptyList()
