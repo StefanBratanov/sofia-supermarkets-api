@@ -13,7 +13,8 @@ logging:
 
 management:
   endpoints:
-    web.exposure.include: "*"
+    # Only health is public, for the uptime monitor. The others expose the log file and config.
+    web.exposure.include: "health"
 
 flows.runner:
   # Hourly: brochures change about weekly, and each run downloads and parses every store.
