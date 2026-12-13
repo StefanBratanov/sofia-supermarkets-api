@@ -139,4 +139,37 @@ internal class AlcoholControllerTest(@Autowired val mockMvc: MockMvc) {
         )
       )
   }
+
+  @Test
+  fun `wine tools and bedding are not alcohol but gift packs are`() {
+    val alcohol =
+      listOf(
+        "Комплект пенливо вино FREIXENET Cordon Negro чаша",
+        "Комплект шотландско уиски JOHNNIE WALKER Black Label",
+      )
+    val notAlcohol =
+      listOf(
+        "Комплект за вино INNOVINE 4 части: вертикален лостов тирбушон; нож за фолио",
+        "Комплект за червено вино INNOVINE 4 части тирбушон; регулируем аератор",
+        "Спален комплект двоен ПЕРКАЛ Мента; Праскова; Светло Сиво",
+        "Спален комплект единичен ПЕРКАЛ Мента; Праскова; Сиво",
+      )
+    val products =
+      (alcohol + notAlcohol).map {
+        Product(name = it, price = 9.99, oldPrice = 12.99, picUrl = "pic")
+      }
+
+    every { productStoreController.products(any()) } returns
+      listOf(ProductStore(supermarket = "Fantastico", products = products))
+
+    mockMvc
+      .perform(MockMvcRequestBuilders.get("/products/alcohol").accept(MediaType.APPLICATION_JSON))
+      .andExpect(MockMvcResultMatchers.status().isOk)
+      .andExpect(
+        MockMvcResultMatchers.jsonPath(
+          "$[0].products[*].name",
+          Matchers.containsInAnyOrder(*alcohol.toTypedArray()),
+        )
+      )
+  }
 }

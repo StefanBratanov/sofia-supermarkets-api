@@ -140,6 +140,10 @@ class AlcoholController(
         "препарат",
         "диспенсър",
         "асортимента",
+        // Wine tools ("Комплект за червено вино ... тирбушон"), not wine gift packs
+        "комплект\\s+за\\s+(\\p{L}+\\s+)?вино",
+        // Bedding in the colour "Мента"
+        "спал(ен|но)\\s+комплект",
       )
       .map { it.toRegex(IGNORE_CASE) }
 

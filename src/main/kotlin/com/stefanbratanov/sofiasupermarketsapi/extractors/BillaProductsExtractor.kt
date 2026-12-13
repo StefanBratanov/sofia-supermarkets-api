@@ -44,6 +44,8 @@ class BillaProductsExtractor : UrlProductsExtractor {
         .toRegex(IGNORE_CASE),
     )
 
+  private val leadingSeparatorRegex = "^[\\s\\-–—:;,.]+".toRegex()
+
   private val regexesToDeleteBilla =
     listOf("с (Billa|билла|била) (card|app|арр)".toRegex(IGNORE_CASE))
 
@@ -102,7 +104,8 @@ class BillaProductsExtractor : UrlProductsExtractor {
           regexesToIgnoreBilla.fold(it.name) { name, toRemove -> name.replace(toRemove, "") }
         val nameAndQuantity = separateNameAndQuantity(normalizedName)
         it.copy(
-          name = normalizeSpace(nameAndQuantity.first),
+          // Removing a leading label such as "Супер цена - " leaves its dash in front of the name
+          name = normalizeSpace(nameAndQuantity.first).replace(leadingSeparatorRegex, ""),
           quantity = normalizeSpace(nameAndQuantity.second),
         )
       }
