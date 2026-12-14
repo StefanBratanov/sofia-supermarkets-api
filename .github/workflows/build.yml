@@ -9,8 +9,14 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Not available to Dependabot or fork PRs: the SonarCloud step is skipped there.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v3
+        with:
+          # SonarCloud needs the full history to tell new code from old
+          fetch-depth: 0
       - name: Set up JDK 21
         uses: actions/setup-java@v3
         with:
@@ -24,7 +30,6 @@ jobs:
         run: |
           export OPENSSL_CONF=/etc/ssl
           ./gradlew spotlessCheck build jacocoTestReport
-      - name: Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+      - name: SonarCloud analysis with coverage
+        if: env.SONAR_TOKEN != ''
+        run: ./gradlew sonar

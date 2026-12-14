@@ -13,6 +13,7 @@ plugins {
   id("me.qoomon.git-versioning") version "6.4.1"
   id("com.diffplug.spotless") version "8.2.1"
   id("jacoco")
+  id("org.sonarqube") version "7.6.0.18749"
 }
 
 group = "com.stefanbratanov"
@@ -97,3 +98,17 @@ tasks.withType<Test> {
 configure<SpotlessExtension> { kotlin { ktfmt("0.56").googleStyle() } }
 
 tasks.jacocoTestReport { reports { xml.required.set(true) } }
+
+// CI-based SonarCloud analysis, which (unlike Automatic Analysis) includes JaCoCo coverage.
+// Run with SONAR_TOKEN set: ./gradlew build jacocoTestReport sonar
+sonar {
+  properties {
+    property("sonar.projectKey", "StefanBratanov_sofia-supermarkets-api")
+    property("sonar.organization", "stefanbratanov")
+    property("sonar.host.url", "https://sonarcloud.io")
+    property(
+      "sonar.coverage.jacoco.xmlReportPaths",
+      layout.buildDirectory.file("reports/jacoco/test/jacocoTestReport.xml").get().asFile.path,
+    )
+  }
+}
