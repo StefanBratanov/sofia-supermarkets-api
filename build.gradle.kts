@@ -4,14 +4,14 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
-  val kotlinVersion = "2.3.0"
+  val kotlinVersion = "2.5.0"
   kotlin("jvm") version kotlinVersion
   kotlin("plugin.spring") version kotlinVersion
   kotlin("plugin.jpa") version kotlinVersion
-  id("org.springframework.boot") version "4.0.0"
+  id("org.springframework.boot") version "4.2.0"
   id("io.spring.dependency-management") version "1.1.7"
-  id("me.qoomon.git-versioning") version "6.4.1"
-  id("com.diffplug.spotless") version "8.2.1"
+  id("me.qoomon.git-versioning") version "7.0.0"
+  id("com.diffplug.spotless") version "8.12.0"
   id("jacoco")
   id("org.sonarqube") version "7.6.0.18749"
 }
@@ -40,7 +40,7 @@ repositories { mavenCentral() }
 // dependency by hand, refresh it with: ./gradlew dependencies --write-locks
 dependencyLocking { lockAllConfigurations() }
 
-val junitVersion = "6.0.0"
+val junitVersion = "6.1.3"
 extra["junit-jupiter.version"] = junitVersion
 
 dependencies {
@@ -51,14 +51,14 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-cache")
   implementation("org.springframework.boot:spring-boot-starter-validation")
   implementation("org.postgresql:postgresql")
-  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3")
+  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
   implementation("org.jetbrains.kotlin:kotlin-reflect")
   implementation("org.jetbrains.kotlin:kotlin-stdlib")
-  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
   implementation("tools.jackson.module:jackson-module-kotlin")
   implementation("org.apache.commons:commons-lang3")
   implementation("org.apache.commons:commons-math3:3.6.1")
-  implementation("org.jsoup:jsoup:1.22.1")
+  implementation("org.jsoup:jsoup:1.24.1")
   implementation("org.apache.httpcomponents.client5:httpclient5")
   implementation("org.apache.pdfbox:pdfbox:3.0.0")
   implementation("me.xdrop:fuzzywuzzy:1.4.0")
@@ -71,7 +71,7 @@ dependencies {
   testImplementation("io.mockk:mockk:1.14.2")
   testImplementation("com.ninja-squad:springmockk:5.0.1")
   testImplementation("org.skyscreamer:jsonassert:1.5.1")
-  testImplementation("org.mock-server:mockserver-spring-test-listener:5.15.0")
+  testImplementation("org.mock-server:mockserver-spring-test-listener:9.4.1")
   // temporary
   implementation("com.h2database:h2")
 }
