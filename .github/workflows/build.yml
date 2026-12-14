@@ -13,12 +13,12 @@ jobs:
       # Not available to Dependabot or fork PRs: the SonarCloud step is skipped there.
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
         with:
           # SonarCloud needs the full history to tell new code from old
           fetch-depth: 0
       - name: Set up JDK 21
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
