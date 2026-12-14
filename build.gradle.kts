@@ -36,6 +36,10 @@ jacoco { toolVersion = "0.8.13" }
 
 repositories { mavenCentral() }
 
+// Resolved versions are locked in gradle.lockfile, which Dependabot updates. After changing a
+// dependency by hand, refresh it with: ./gradlew dependencies --write-locks
+dependencyLocking { lockAllConfigurations() }
+
 val junitVersion = "6.0.0"
 extra["junit-jupiter.version"] = junitVersion
 

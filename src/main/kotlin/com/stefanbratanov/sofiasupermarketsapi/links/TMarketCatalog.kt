@@ -20,7 +20,7 @@ class TMarketCatalog(@Value("\${tmarket.base.url}") private val baseUrl: URL) {
    * Category listings are behind Cloudflare. Product pages are fetched one at a time by the flow.
    */
   fun offerUrls(): List<URL> {
-    val host = "${baseUrl.protocol}://${baseUrl.host}"
+    val host = "${baseUrl.protocol}://${baseUrl.authority}"
     val productSitemaps =
       try {
         getHtmlDocument(URL("$host/sitemap.xml"), useReaderFallback = false)

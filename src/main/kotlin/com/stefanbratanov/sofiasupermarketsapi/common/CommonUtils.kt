@@ -71,6 +71,7 @@ fun getHtmlDocument(
   url: URL,
   maxBodySize: Int? = null,
   useReaderFallback: Boolean = true,
+  readerUrl: String = "https://r.jina.ai/",
 ): Document {
   if (url.protocol == "file") {
     return Jsoup.parse(Paths.get(url.toURI()).toFile(), StandardCharsets.UTF_8.name())
@@ -89,7 +90,7 @@ fun getHtmlDocument(
     url,
     response.statusCode(),
   )
-  return readHtmlViaReader(url) ?: document
+  return readHtmlViaReader(url, readerUrl) ?: document
 }
 
 private fun isBotChallenge(title: String?, body: String?): Boolean {
@@ -101,10 +102,10 @@ private fun isBotChallenge(title: String?, body: String?): Boolean {
     bodyText.contains("challenge-platform", ignoreCase = true)
 }
 
-private fun readHtmlViaReader(url: URL): Document? {
+private fun readHtmlViaReader(url: URL, readerUrl: String): Document? {
   return try {
     val response =
-      executeHtml("https://r.jina.ai/${url.toExternalForm()}") { request ->
+      executeHtml("$readerUrl${url.toExternalForm()}") { request ->
         request
           .timeout(25000)
           .maxBodySize(8 * 1024 * 1024)

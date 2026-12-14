@@ -71,7 +71,9 @@ class LidlSublinksScraper(@Value("\${lidl.base.url}") private val baseUrl: URL) 
           .filter { it != hubId }
       val categoryIds = foundIds.ifEmpty { listOfNotNull(hubId) }
       categoryIds.map { categoryId ->
-        URI("${hub.protocol}://${hub.host}${hub.path}?sort=storeStartDate&category.id=$categoryId")
+        URI(
+            "${hub.protocol}://${hub.authority}${hub.path}?sort=storeStartDate&category.id=$categoryId"
+          )
           .toURL()
       }
     } catch (ex: Exception) {

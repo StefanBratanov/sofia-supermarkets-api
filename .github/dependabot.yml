@@ -26,3 +26,11 @@ updates:
       npm-security:
         applies-to: security-updates
         patterns: [ "*" ]
+  # Keeps the commit SHAs that actions are pinned to up to date, in one PR a month.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: [ "*" ]

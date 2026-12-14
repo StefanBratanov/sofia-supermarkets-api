@@ -98,7 +98,7 @@ class LidlProductsExtractor(
   ): List<Product> {
     val first =
       URI(
-          "${baseUrl.protocol}://${baseUrl.host}/q/api/search?assortment=BG&locale=bg_BG&version=v2.0.0&sort=storeStartDate&category.id=$categoryId&offset=0&fetchsize=100"
+          "${baseUrl.protocol}://${baseUrl.authority}/q/api/search?assortment=BG&locale=bg_BG&version=v2.0.0&sort=storeStartDate&category.id=$categoryId&offset=0&fetchsize=100"
         )
         .toURL()
     return paginate(first, referer, cookies, category)
@@ -160,7 +160,7 @@ class LidlProductsExtractor(
         .filter { it.isNotBlank() && !it.startsWith("offset=") && !it.startsWith("fetchsize=") }
         .plus(listOf("offset=$offset", "fetchsize=100"))
         .joinToString("&")
-    return URI("${url.protocol}://${url.host}${url.path}?$query").toURL()
+    return URI("${url.protocol}://${url.authority}${url.path}?$query").toURL()
   }
 
   private fun fetchJson(url: URL, referer: URL, cookies: Map<String, String>): String? {

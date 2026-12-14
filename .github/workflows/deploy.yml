@@ -25,7 +25,7 @@ jobs:
       - name: Build JAR
         run: ./gradlew bootJar
       - name: Copy JAR to Oracle VM
-        uses: appleboy/scp-action@v0.1.3
+        uses: appleboy/scp-action@6d1fc191a822daa12faa45f3a985413f995ff5c5 # v0.1.3
         with:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USERNAME }}
@@ -34,7 +34,7 @@ jobs:
           target: "sofia-supermarkets-api/jars"
           strip_components: 2
       - name: Restart systemd service
-        uses: appleboy/ssh-action@v0.1.8
+        uses: appleboy/ssh-action@b60142998894e495c513803efc6d5d72a72c968a # v0.1.8
         with:
           host: ${{ secrets.ORACLE_HOST }}
           username: ${{ secrets.ORACLE_USERNAME }}
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Publish worker to Cloudflare
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
         with:
           apiToken: ${{ secrets.CF_API_TOKEN }}
           workingDirectory: "proxy"
