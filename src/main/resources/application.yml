@@ -68,6 +68,11 @@ spring:
     hibernate.ddl-auto: none
   # Runs schema.sql on every start (CREATE TABLE IF NOT EXISTS), on H2 and PostgreSQL.
   sql.init.mode: always
+  # On shutdown, let running scheduled jobs finish before the database is closed. Without this
+  # a restart during a job logs "EntityManagerFactory is closed".
+  task.scheduling.shutdown:
+    await-termination: true
+    await-termination-period: 30s
   datasource:
     hikari:
       maximum-pool-size: 2

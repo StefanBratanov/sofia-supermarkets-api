@@ -26,12 +26,15 @@ There are two kinds of data:
 
 - Runs on a 1 GB Oracle VM with `-Xmx512m` and 1 GB swap. No headless browser (Chrome/Selenium
   was removed because it froze the VM). Use plain HTTP and HTML / JSON / PDF parsing.
-- The production database is **H2 in memory** (`jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1`). Every row
-  lives in the JVM heap and is lost on restart. Keep tables small: aggregate rather than store
-  per-store or per-day rows, and stream large inputs instead of loading them.
-- `spring.jpa.hibernate.ddl-auto` is `none`. New tables go in `src/main/resources/schema.sql`,
-  which runs on every start: use `CREATE TABLE IF NOT EXISTS` and SQL that works on both H2 and
-  PostgreSQL (no `ON CONFLICT`, no `MERGE`).
+- The production database is **H2 in a file**
+  (`jdbc:h2:file:/home/ubuntu/sofia-supermarkets-api/data/sofia`). It used to be in memory, so
+  the code still keeps tables small: aggregate rather than store per-store or per-day rows, and
+  stream large inputs instead of loading them.
+- `spring.jpa.hibernate.ddl-auto` is `none`, and Spring creates JPA tables only for in-memory
+  databases. Every table, JPA ones included (`product_image`), must be in
+  `src/main/resources/schema.sql`, which runs on every start: use `CREATE TABLE IF NOT EXISTS` and
+  SQL that works on both H2 and PostgreSQL (no `ON CONFLICT`, no `MERGE`). A missing table makes
+  startup fail.
 - Use the shared Jsoup session in `common/CommonUtils.kt` (`executeHtml`, `getHtmlDocument`) for
   scraping. New clients per request used to exhaust the VM's thread limit.
 - Image search (`image/GoogleImageSearch.kt`) is rate limited: Brave searches run in the

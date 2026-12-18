@@ -1,3 +1,10 @@
+-- Image URLs found per product (model/ProductImage.kt). Spring only lets Hibernate create
+-- tables for an in-memory database, so a file or server database needs this.
+CREATE TABLE IF NOT EXISTS product_image (
+  product TEXT NOT NULL PRIMARY KEY,
+  url TEXT
+);
+
 -- Official prices from the КЗП open data (kolkostruva.bg). Runs on every start, so every
 -- statement must be repeatable. Plain SQL that works on H2 and PostgreSQL.
 -- Only one summary row per chain product is kept (not one row per store), because the
