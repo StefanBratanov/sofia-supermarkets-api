@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sofia supermarkets API: coverage gaps and roadmap</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --fg: #1d1d1f; --muted: #5f6368; --line: #e3e0da; --card: #ffffff;
+    --accent: #1a5fb4; --good: #1e7b45; --mid: #9a6700; --hard: #b3261e; --chip: #f1efea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161718; --fg: #e8e6e3; --muted: #a3a6ab; --line: #34363a; --card: #1e2022;
+      --accent: #7fb0ff; --good: #6fcf97; --mid: #f2c14e; --hard: #ff8a80; --chip: #2a2c2f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 24px 0 8px; }
+  p, li { max-width: 75ch; }
+  a { color: var(--accent); }
+  .meta { color: var(--muted); margin: 0 0 24px; }
+  .lead { font-size: 1.1rem; }
+  .callout {
+    background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 16px 20px; margin: 20px 0;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 16px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 1.6rem; line-height: 1.2; }
+  .stat span { color: var(--muted); font-size: .9rem; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; background: var(--chip); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; background: var(--chip); }
+  .easy { color: var(--good); } .medium { color: var(--mid); } .hard { color: var(--hard); }
+  .yes { color: var(--good); font-weight: 600; } .no { color: var(--hard); font-weight: 600; }
+  .unv { color: var(--mid); font-size: .85rem; font-style: italic; }
+  code { font: .88em ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: .85rem; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  ol.phases > li { margin-bottom: 14px; }
+  .sources li { font-size: .9rem; }
+  footer { margin-top: 48px; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Making this API the source of truth for supermarket prices in Sofia</h1>
+<p class="meta">Research summary · checked 18 December 2026 · Figures for Sofia stores come from the official КЗП open-data file for 17 December 2026. Anything marked <span class="unv">unverified</span> could not be confirmed.</p>
+
+<p class="lead">The API covers 5 chains today: Billa, Fantastico, Kaufland, Lidl and T-Market. The biggest step is not another scraper. Since 2025, the Commission for Consumer Protection (КЗП) has published a free daily file with prices per store from every large retailer. Reading that file would add about 10 Sofia chains in one go. Scrapers would then only be needed for what the file lacks: promotion dates, brochures, images and the full product range.</p>
+
+<div class="grid">
+  <div class="stat"><b>1 daily ZIP</b><span>kolkostruva.bg/opendata, about 20 MB, one CSV per chain</span></div>
+  <div class="stat"><b>~15 chains</b><span>with Sofia stores in that file, against 5 in the API today</span></div>
+  <div class="stat"><b>4 of 5</b><span>of the README's missing chains are in the file (all except ProMarket)</span></div>
+  <div class="stat"><b>Until Aug 2027</b><span>when the legal duty to report currently ends, so treat the file as an optional source</span></div>
+</div>
+
+<h2>1. The official open-data feed (КЗП “Колко струва”)</h2>
+<p>Retailers above a turnover threshold must report their prices every day to the КЗП portal <a href="https://kolkostruva.bg/about">kolkostruva.bg</a>. The portal publishes them as open data:</p>
+<ul>
+  <li><b>Where:</b> <code>https://kolkostruva.bg/opendata_files/YYYY-MM-DD.zip</code>, linked from <a href="https://kolkostruva.bg/opendata">kolkostruva.bg/opendata</a>. No login and no JavaScript needed. Files for 2026-06-01 to 2026-12-17 downloaded fine. A file from October 2025 returned 404. <span class="unv">The first available date is unverified.</span></li>
+  <li><b>Columns:</b> settlement code (EKATTE; <b>Sofia = 68134</b>), store (name and address as free text), product name, the retailer's product code, КЗП category, retail price, promo price. Prices are in EUR. A promo price includes loyalty-card prices, and "2 for X" offers are converted to a price per unit.</li>
+  <li><b>Legal basis:</b>
+    <ul>
+      <li><b>Until 8 Aug 2026:</b> art. 55б of the Euro Introduction Act (ЗВЕРБ), for turnover above 10M leva.</li>
+      <li><b>From 9 Aug 2026 to 9 Aug 2027:</b> art. 68п of the Consumer Protection Act (ЗЗП), for turnover above <b>€25M</b>. Smaller retailers may report voluntarily.</li>
+      <li><b>Timing:</b> data must be on the retailer's own site by 07:00 and sent to КЗП by 08:00, every day.</li>
+      <li>Source: the <a href="https://kzp.bg/bg/kolkostruva/instructions">КЗП instructions</a> and the retailer guidelines PDF. <span class="unv">The State Gazette reference (ДВ бр. 58/2026) is unverified.</span></li>
+    </ul>
+  </li>
+  <li><b>Reuse:</b> the <a href="https://kzp.bg/bg/terms">КЗП site terms</a> allow free use with attribution. <span class="unv">Whether those terms formally cover the open-data ZIPs is unverified.</span> Always credit КЗП as the source.</li>
+</ul>
+
+<h3>What the feed does not give you</h3>
+<ul>
+  <li><b>Not the full range:</b> it covers only the "consumer basket", about 101 product groups, which comes to roughly 500–2,900 products per chain in Sofia.</li>
+  <li><b>No dates or images:</b> no promo start or end dates, no brochure, no images, and no brand, unit or quantity field.</li>
+  <li><b>Few barcodes:</b> EAN-like codes appear only for some chains, for example most of Billa's and Kaufland's codes. Lidl, Fantastico, T Market and METRO use internal codes.</li>
+  <li><b>Stores have no ID:</b> a store is identified only by its free-text name, so a rename looks like a new store.</li>
+  <li><b>Formats vary by chain:</b> Kaufland's file is unquoted and uses <code>0</code> to mean "no promo", and Billa prefixes product names with numbers ("001 …").</li>
+  <li><b>Data is a day late:</b> prices are for the previous day, can't be corrected on the same day, and a rejected upload leaves that chain empty for the day.</li>
+</ul>
+
+<div class="callout">
+  <b>Conclusion:</b> use the КЗП feed as the <b>baseline</b> for regular and current prices per store, for every large chain. Keep scrapers as the <b>source of detail</b> for promotions with validity dates, the full range and pictures. Build the feed as an optional source, because the legal duty to report may lapse in August 2027.
+</div>
+
+<h2>2. Chain-by-chain gaps and how to fill them</h2>
+<p>Sofia store counts and row counts come from the КЗП file for 17 Dec 2026 unless noted. "Effort" means effort for <i>richer</i> data than the feed gives, mainly promotions with dates.</p>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr><th>Chain</th><th>Sofia stores</th><th>In API</th><th>In КЗП feed</th><th>Best direct source for offers</th><th>Effort</th></tr>
+</thead>
+<tbody>
+<tr><td><b>Billa</b></td><td class="num">56</td><td class="yes">yes</td><td class="yes">yes</td><td>ssbbilla.site accessible text (used today). The feed adds prices per store, and most of its codes look like EANs.</td><td><span class="tag easy">done</span></td></tr>
+<tr><td><b>Fantastico</b></td><td class="num">37–42</td><td class="yes">yes</td><td class="yes">yes</td><td>FlippingBook PDF and the SSB text brochure (used today)</td><td><span class="tag easy">done</span></td></tr>
+<tr><td><b>Kaufland</b></td><td class="num">21</td><td class="yes">yes</td><td class="yes">yes</td><td>JSON embedded in kaufland.bg (used today)</td><td><span class="tag easy">done</span></td></tr>
+<tr><td><b>Lidl</b></td><td class="num">43</td><td class="yes">yes</td><td class="yes">yes</td><td>lidl.bg <code>/q/api/search</code> JSON (used today)</td><td><span class="tag easy">done</span></td></tr>
+<tr><td><b>T-Market</b></td><td class="num">30</td><td class="medium">partly</td><td class="yes">yes</td><td>The sitemap scrape is too slow for the VM and is off the schedule. The feed can cover the basket in the meantime.</td><td><span class="tag medium">medium</span></td></tr>
+<tr><td><b>Minimart</b></td><td class="num"><b>203</b></td><td class="no">no</td><td class="yes">yes (no promos)</td><td>The brochure PDF is listed in <code>mini-mart.bg/wp-json/wp/v2/media?mime_type=application/pdf</code> but is <b>image-only</b>, so it needs OCR. This is the largest network in Sofia by store count.</td><td><span class="tag hard">hard (OCR)</span></td></tr>
+<tr><td><b>КОМЕ / CBA</b></td><td class="num">20–23</td><td class="no">no</td><td class="yes">yes (КОМЕ СВА, Бурлекс)</td><td>A fixed URL, <code>cba.bg/images/brochures/weekly/sofia/kome.pdf</code>, overwritten every week. It is a <b>text PDF</b> with clean Cyrillic, current and previous price in €, and % off, so the existing PDF pipeline can be reused.</td><td><span class="tag easy">easy–medium</span></td></tr>
+<tr><td><b>ProMarket</b></td><td class="num">~11</td><td class="no">no</td><td class="no">no</td><td>The WordPress REST API works. <code>/wp-json/wp/v2/posts</code> in category 175 holds a daily "Дневни цени" post with an HTML table (store, product, code, price, promo price in €). robots.txt allows everything. The brochure is image-only.</td><td><span class="tag easy">easy</span></td></tr>
+<tr><td><b>KAM Market</b></td><td class="num">13</td><td class="no">no</td><td class="yes">yes</td><td>The weekly PDF linked from kam-market.bg is <b>image-only</b>. There's no shop, no sitemap and no WP REST API.</td><td><span class="tag hard">hard (OCR)</span></td></tr>
+<tr><td><b>METRO</b></td><td class="num">2</td><td class="no">no</td><td class="yes">yes</td><td>The Publitas catalogues at <code>catalogues.metro.bg</code>: the sitemap lists publications, and <code>&lt;slug&gt;/spreads.json</code> has clean text per page (name, pack size, € price, "Валидност" dates). www.metro.bg returns 403. It is a cash &amp; carry, so a card is needed.</td><td><span class="tag easy">easy–medium</span></td></tr>
+<tr><td><b>Hit Max</b></td><td class="num">2–3</td><td class="no">no</td><td class="yes">yes</td><td>hit-max.bg timed out. The brochures are images on broshura.bg (Offerista). Use the feed.</td><td><span class="tag hard">hard</span></td></tr>
+<tr><td><b>ДАР</b> (taking over "345")</td><td class="num">20</td><td class="no">no</td><td class="yes">yes</td><td>The legally required price list on its own site, <code>magazinidar.com/kzp/</code>, is a 7.5 MB HTML table. The promo PDF is image-only.</td><td><span class="tag medium">medium</span></td></tr>
+<tr><td><b>Avanti</b></td><td class="num">40</td><td class="no">no</td><td class="yes">yes</td><td>The site sits behind a JavaScript challenge. It sells mainly alcohol, tobacco and sweets, which is relevant for naoferta.net.</td><td><span class="tag hard">feed only</span></td></tr>
+<tr><td><b>eBag</b> (online)</td><td class="num">online</td><td class="no">no</td><td class="yes">yes</td><td><code>ebag.bg/sitemap_promo_products_bg.xml</code> lists about 2,170 promo URLs, and each product page has its price in JSON-LD. robots.txt only blocks filtered searches.</td><td><span class="tag easy">easy</span></td></tr>
+<tr><td><b>dm</b> (drugstore)</td><td class="num">41</td><td class="no">no</td><td class="yes">yes (no promos)</td><td>The public JSON at <code>product-search.services.dmtech.com/bg/search/static</code> includes GTINs. It is mostly non-food. <span class="unv">Whether it has a promo flag is unverified.</span></td><td><span class="tag easy">easy</span></td></tr>
+<tr><td><b>Lilly</b> (drugstore)</td><td class="num">48</td><td class="no">no</td><td class="yes">yes</td><td>The site is behind Cloudflare and returns 403. Use the feed.</td><td><span class="tag hard">feed only</span></td></tr>
+<tr><td><b>Carrefour</b></td><td class="num">2</td><td class="no">no</td><td class="no">no</td><td>It came back in 2024 with 2 Sofia stores. carrefour.bg timed out. <span class="unv">Unverified, needs a second look.</span></td><td><span class="tag medium">unknown</span></td></tr>
+</tbody>
+</table>
+</div>
+<p><b>Dropped:</b> Piccadilly (insolvent since 2017), Lexi (Plovdiv only, 0 Sofia stores in the feed) and BulMag (0 Sofia stores in the feed). The feed also lists non-grocery retailers (Douglas, travel retail), which should be left out.</p>
+
+<h3>Third-party sites and prior art</h3>
+<ul>
+  <li><b>Brochure viewers:</b> katalozi.bg, kimbino.bg, broshura.bg (Offerista) and broshurko.bg show brochure images. None has a public API, and broshurko's robots.txt disallows <code>/api/</code> and <code>/offers/</code>. They are competitors, not good sources.</li>
+  <li><b>Price panels:</b> merim.bg claims 200+ chains. <span class="unv">It probably uses the КЗП feed (unverified).</span> bido.bg returned 403.</li>
+  <li><b>Projects already using the feed:</b> <a href="https://github.com/Rumbarski/smartbasket-data">smartbasket-data</a> turns it into JSON twice a day (no licence stated), and <a href="https://savly.app/stats">savly.app</a> uses it too. What sets this API apart would be promo dates, images, the full range from scrapers and a clean API.</li>
+  <li><b>Avoid:</b> undocumented delivery-app APIs (Wolt, Glovo). They work without auth, but their terms weren't checked and they can break at any time.</li>
+</ul>
+
+<h2>3. Making the API generic</h2>
+<p>Today's model limits the API in several ways:</p>
+<ul>
+  <li><code>ProductStore</code> is a chain name plus a list of products, held in an in-memory map, so it is lost on restart and has no history.</li>
+  <li><code>Product</code> has no ID, store, barcode, unit price, currency or source.</li>
+  <li>Chains are a hard-coded enum and flow map.</li>
+  <li>Categories exist only for alcohol, built from regexes in the controller.</li>
+</ul>
+<p>To act as a source of truth, the API needs:</p>
+
+<h3>3.1 Data model</h3>
+<pre><code>Chain          id, name, website, sources[]
+Store          id, chainId, name, address, ekatte, lat/lon     -- own table; feed key = chain + normalised name
+Product        id, chainId, chainCode, ean?, name, brand?, quantity, unit, categoryId, imageUrl?
+Category       id, name, parentId, kzpCategoryId?             -- КЗП categories as the shared taxonomy
+PriceObservation
+               productId, storeId? (null = whole chain), date,
+               price, regularPrice?, promoPrice?, promoType? (card / multi-buy),
+               validFrom?, validUntil?, currency = EUR,
+               source (KZP / WEB / BROCHURE), sourceUrl?, fetchedAt
+OfferMatch     groups the same product across chains (EAN first, otherwise name + quantity + category)</code></pre>
+
+<h3>3.2 Sources as plug-ins</h3>
+<ul>
+  <li><b>One interface:</b> replace the <code>Supermarket</code> enum and <code>FlowsConfig</code> map with one <code>PriceSource</code> interface that returns <code>PriceObservation</code>s. Each source has its own schedule, a timeout and a "last success" timestamp.</li>
+  <li><b>Source tiers:</b>
+    <ol>
+      <li>Official feed (КЗП).</li>
+      <li>Web shops and JSON (Lidl, Kaufland, eBag, dm, ProMarket WP REST).</li>
+      <li>Text brochures (Billa SSB, Fantastico, CBA/КОМЕ PDF, METRO <code>spreads.json</code>).</li>
+      <li>Image brochures that need OCR (Minimart, ДАР, KAM): last, and probably not on the 1 GB VM.</li>
+    </ol>
+  </li>
+  <li><b>Precedence:</b> merge by priority. The feed gives the regular price per store, and scrapers add promo dates, images and products outside the basket.</li>
+</ul>
+
+<h3>3.3 Storage and memory on the 1 GB VM</h3>
+<ul>
+  <li><b>Read the ZIP as a stream:</b> use <code>ZipInputStream</code> plus a streaming CSV reader, keep only rows with EKATTE <code>68134</code>, and write in batches. That avoids holding the 180 MB unzipped file in memory.</li>
+  <li><b>Postgres:</b> move product data from the in-memory map to the Postgres database the API already uses for images.
+    <ul>
+      <li>Keep <b>current prices per store</b>, overwritten daily.</li>
+      <li>Keep <b>daily history per chain</b> (min, median and max across stores), which stays small.</li>
+      <li>Keep full per-store history only if the database plan allows it.</li>
+    </ul>
+  </li>
+  <li><b>Cache:</b> keep the Cloudflare worker cache in front, and add <code>ETag</code> / <code>Last-Modified</code> to responses.</li>
+</ul>
+
+<h3>3.4 API v2 (keep v1 for naoferta.net)</h3>
+<pre><code>GET /v2/chains                                   chains, sources, last successful update
+GET /v2/stores?chain=&amp;near=lat,lon&amp;radius=        Sofia stores
+GET /v2/categories                               shared taxonomy
+GET /v2/products?q=&amp;chain=&amp;category=&amp;page=        search
+GET /v2/products/{id}                            product with current prices per chain / store
+GET /v2/products/{id}/history?from=&amp;to=          price history
+GET /v2/offers?chain=&amp;category=&amp;validOn=&amp;store=   current promotions with validity dates
+GET /v2/compare?productMatchId=                  same product across chains, cheapest first
+GET /v2/sources/status                           freshness and health of each source</code></pre>
+<p>Every price should carry <code>source</code>, <code>fetchedAt</code> and <code>currency</code>. The current <code>/products/alcohol</code> endpoints then become a filtered view, <code>/v2/offers?category=alcohol</code>, and the alcohol regexes move into category mapping.</p>
+
+<h2>4. Suggested roadmap</h2>
+<ol class="phases">
+  <li><b>Phase 1: official baseline (biggest win, low effort)</b>
+    <p><b>Status: done.</b> The КЗП import is in <code>kzp/</code> and the endpoints are under <code>/v2</code>. Production runs on H2 in memory, so the API keeps one summary row per chain product instead of every store's price, plus history only on the days a price changes. The real import takes about 8 s, and the whole app uses about 63 MB of heap afterwards. Moving to Postgres is still open.</p>
+    <ul>
+      <li>Add a КЗП feed source that streams the daily ZIP and keeps Sofia rows only.</li>
+      <li>Add Store and Category tables and move product data to Postgres.</li>
+      <li>This brings in Minimart, КОМЕ/CBA, KAM, METRO, Hit Max, ДАР, Avanti, eBag, dm and Lilly, plus prices per store for the 5 existing chains and for T-Market, which is off the schedule today.</li>
+    </ul>
+  </li>
+  <li><b>Phase 2: easy direct sources for promotions</b>
+    <ul>
+      <li>ProMarket: WP REST daily prices. This is the only chain missing from the feed.</li>
+      <li>CBA/КОМЕ: the fixed-URL text PDF.</li>
+      <li>METRO: <code>spreads.json</code>.</li>
+      <li>eBag: promo sitemap plus JSON-LD.</li>
+      <li>dm: JSON with GTINs.</li>
+    </ul>
+  </li>
+  <li><b>Phase 3: generic API</b>
+    <ul>
+      <li>Ship the <code>/v2</code> endpoints with pagination and OpenAPI.</li>
+      <li>Match products across chains (EAN first, then the existing fuzzy name matching plus quantity and category).</li>
+      <li>Add price history and a per-source status endpoint for Uptime Kuma.</li>
+    </ul>
+  </li>
+  <li><b>Phase 4: hard cases, optional</b>
+    <ul>
+      <li>OCR for image-only brochures (Minimart, ДАР, KAM). Run it off the VM, for example in a scheduled GitHub Action, and push the results.</li>
+      <li>Take another look at Carrefour.</li>
+      <li>Plan for the feed ending in August 2027.</li>
+    </ul>
+  </li>
+</ol>
+
+<h2>5. Risks</h2>
+<ul>
+  <li><b>The feed may end:</b> the reporting duty runs until 9 Aug 2027 unless extended. Keep the scrapers and treat the feed as an extra source.</li>
+  <li><b>Data quality:</b> formats differ per chain, store names are free text, and a day can be missing. Parse each chain's file on its own, and monitor row counts per chain per day.</li>
+  <li><b>Terms and attribution:</b> credit КЗП, respect robots.txt (broshurko, broshura.bg <code>/xhr/</code>), and avoid undocumented app APIs.</li>
+  <li><b>Bot protection:</b> Lilly, Avanti and www.metro.bg already block plain HTTP. Rely on the feed for those, not on a headless browser, which the 1 GB VM can't afford.</li>
+</ul>
+
+<h2>Sources</h2>
+<ul class="sources">
+  <li><a href="https://kolkostruva.bg/about">kolkostruva.bg: about</a> · <a href="https://kolkostruva.bg/opendata">kolkostruva.bg: open data</a></li>
+  <li><a href="https://kzp.bg/bg/kolkostruva/instructions">КЗП: instructions for retailers</a> · <a href="https://kzp.bg/bg/terms">КЗП: terms of use</a></li>
+  <li><a href="https://foodprice.bg/">foodprice.bg (frozen since Nov 2025)</a></li>
+  <li><a href="https://new.bnr.bg/post/102221202/aleksandar-kolachev-mejdu-7-i-12-ch-vseki-den-se-publikuvat-cenite-na-portala-kolkostruva.bg">BNR: daily publication on kolkostruva.bg</a> · <a href="https://trafficnews.bg/bulgaria/ot-dnes-kzp-e-po-golemi-pravomoshtiia-385952/">trafficnews.bg: extended КЗП powers</a> · <a href="https://www.dnes.bg/a/1-bulgaria/691151-vseki-den-targovskite-verigi-shte-publikuvat-tseni-na-101-stoki">dnes.bg: 101 goods</a></li>
+  <li><a href="https://www.cba.bg/shops.php">CBA: shops</a> · <a href="https://www.cba.bg/brochures.php?type=aktualni">CBA: brochures</a></li>
+  <li><a href="https://catalogues.metro.bg/">METRO catalogues (Publitas)</a></li>
+  <li><a href="https://www.kam-market.bg/?page_id=116">KAM Market: stores</a></li>
+  <li><a href="https://promarket.bg/brochure/">ProMarket: brochure</a> · <a href="https://promarket.bg/дневни-цени/">ProMarket: daily prices</a></li>
+  <li><a href="https://broshura.bg/sofia/hit">broshura.bg: Hit Max</a> · <a href="https://www.kimbino.bg/">kimbino.bg</a> · <a href="https://katalozi.bg/obsthi-usloviya/">katalozi.bg: terms</a></li>
+  <li><a href="https://boulevardbulgaria.bg/articles/minimart-otkriva-magazin-200-v-sofiya-v-navecherieto-na-koleda">Minimart: 200th store in Sofia</a> · <a href="https://money.bg/deals/magazinite-345-izchezvat-kzk-razreshi-da-gi-kupi-verigata-dar.html">ДАР acquires "345"</a> · <a href="https://boulevardbulgaria.bg/articles/carrefour-se-zavarna-v-balgariya-s-dva-magazina-v-sofiya">Carrefour returns to Sofia</a></li>
+  <li><a href="https://www.magazinidar.com/kzp/">ДАР: КЗП price list</a> · <a href="https://ebag.bg/en/llm-info">eBag</a> · <a href="https://en.wikipedia.org/wiki/Piccadilly_(supermarket_chain)">Piccadilly (Wikipedia)</a></li>
+  <li><a href="https://github.com/Rumbarski/smartbasket-data">smartbasket-data</a> · <a href="https://savly.app/stats">savly.app</a> · <a href="https://merim.bg/advisor/retailers">merim.bg</a></li>
+</ul>
+
+<footer>Written for the <a href="https://github.com/StefanBratanov/sofia-supermarkets-api">sofia-supermarkets-api</a> repository. Store counts are a snapshot of one day's КЗП file and will drift.</footer>
+
+</main>
+</body>
+</html>

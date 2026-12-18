@@ -66,6 +66,8 @@ spring:
   application.name: sofia-supermarkets-api
   jpa:
     hibernate.ddl-auto: none
+  # Runs schema.sql on every start (CREATE TABLE IF NOT EXISTS), on H2 and PostgreSQL.
+  sql.init.mode: always
   datasource:
     hikari:
       maximum-pool-size: 2
@@ -81,3 +83,11 @@ springdoc:
   swagger-ui:
     tagsSorter: alpha
     docExpansion: none
+# Official daily prices from the КЗП open data (kolkostruva.bg/opendata). 68134 is Sofia.
+kzp:
+  enabled: true
+  opendata.url: https://kolkostruva.bg/opendata_files/
+  settlement: "68134"
+  history.days: 90
+  initial.delay: PT2M
+  check.interval: PT1H

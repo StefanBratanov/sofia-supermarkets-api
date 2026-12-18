@@ -9,10 +9,11 @@ import java.net.URL
 /** A local HTTP server for tests of code that fetches pages, so they run without the internet. */
 class TestHttpServer : AutoCloseable {
 
-  data class Response(
+  class Response(
     val body: String,
     val status: Int = 200,
     val contentType: String = "text/html; charset=utf-8",
+    val bytes: ByteArray = body.toByteArray(),
   )
 
   private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -29,7 +30,7 @@ class TestHttpServer : AutoCloseable {
             .firstOrNull { it.key.endsWith("*") && path.startsWith(it.key.dropLast(1)) }
             ?.value
       val response = handler?.invoke(exchange) ?: Response("not found", 404, "text/plain")
-      val bytes = response.body.toByteArray()
+      val bytes = response.bytes
       exchange.responseHeaders.add("Content-Type", response.contentType)
       if (exchange.requestMethod == "HEAD" || bytes.isEmpty()) {
         exchange.sendResponseHeaders(response.status, -1)

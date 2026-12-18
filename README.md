@@ -39,11 +39,35 @@ API за извличане на информация за продукти от
 
 > Получава информация за продуктите от https://tmarketonline.bg/.
 
-- [ ] METRO
-- [ ] Kam Market
-- [ ] CBA
 - [ ] ProMarket
-- [ ] Hit Max
+
+> Не е в данните на КЗП. Публикува дневни цени чрез WordPress REST API на https://promarket.bg/.
+
+## Официални цени (КЗП)
+
+Всеки ден приложението изтегля отворените данни на Комисията за защита на потребителите от
+https://kolkostruva.bg/opendata (чл. 68п от ЗЗП). Те съдържат цените от „голямата потребителска
+кошница“ (101 групи стоки) на големите търговци. Пазят се само магазините в София (ЕКАТТЕ 68134),
+обобщени по продукт: най-ниска, медианна и най-висока цена, най-ниска промоционална цена и
+магазинът с най-ниска цена. Историята пази само дните, в които цената се е променила (90 дни).
+
+Вериги с официални цени: Billa, Fantastico, Kaufland, Lidl, T-Market, Minimart, ДАР, КОМЕ (CBA),
+CBA, Аванти, Hit Max, METRO, KAM, eBag, dm и Lilly.
+
+| Endpoint | Описание |
+|---|---|
+| `GET /v2/chains` | Веригите и датата, за която са цените |
+| `GET /v2/categories` | Групите стоки от кошницата |
+| `GET /v2/stores?chain=` | Магазините в София |
+| `GET /v2/products?chain=&category=&q=&promo=&sort=name\|price&page=&size=` | Продукти с цени |
+| `GET /v2/products/{id}` | Един продукт |
+| `GET /v2/products/{id}/history` | Промените в цената на продукта |
+
+Източник: КЗП, kolkostruva.bg. Задължението за публикуване е до 9 август 2027 г., затова
+източникът е допълнителен и може да се изключи с `kzp.enabled=false`.
+
+Проучване на липсващите вериги и план за развитие:
+[docs/sofia-coverage-roadmap.html](docs/sofia-coverage-roadmap.html).
 
 ## Tech Stack
 
@@ -84,6 +108,14 @@ The following environment variables need to be set prior to running:
 * DB_PASSWORD
 * GOOGLE_API_KEY
 * CLOUDINARY_API_SECRET
+
+A database in memory is enough, for example:
+
+```
+-DDB_URL="jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1" -DDB_USERNAME=sa -DDB_PASSWORD=
+```
+
+The КЗП tables are created on startup from `src/main/resources/schema.sql`.
 
 Navigate to <http://localhost:8080/swagger-ui.html> to check the API documentation and
 test the endpoints.
