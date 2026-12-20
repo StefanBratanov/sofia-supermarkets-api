@@ -12,15 +12,12 @@ import org.springframework.stereotype.Component
 class ProductPictures(private val imageSearch: ImageSearch, private val cdnUploader: CdnUploader) {
 
   /**
-   * Searches by name and quantity, the key the image cache, the database and the CDN use. With
-   * [useCdn] the picture is copied to the CDN, and the search result is used if that fails.
+   * Searches by name and quantity, the key the image cache, the database and the CDN use. The
+   * picture is copied to the CDN, and the search result is used if that fails.
    */
-  fun find(name: String, quantity: String?, useCdn: Boolean = true): String? {
+  fun find(name: String, quantity: String?): String? {
     val productKey = "$name ${quantity.orEmpty()}".trim()
     val picUrl = imageSearch.search(productKey) ?: return null
-    if (!useCdn) {
-      return picUrl
-    }
     return try {
       cdnUploader.upload(productKey, picUrl)
     } catch (ex: Exception) {

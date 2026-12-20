@@ -187,7 +187,7 @@ OfferMatch     groups the same product across chains (EAN first, otherwise name 
   <li><b>Cache:</b> keep the Cloudflare worker cache in front, and add <code>ETag</code> / <code>Last-Modified</code> to responses.</li>
 </ul>
 
-<h3>3.4 API v2 (keep v1 for naoferta.net)</h3>
+<h3>3.4 API v2</h3>
 <pre><code>GET /v2/chains                                   chains, sources, last successful update
 GET /v2/stores?chain=&amp;near=lat,lon&amp;radius=        Sofia stores
 GET /v2/categories                               shared taxonomy
@@ -219,7 +219,7 @@ GET /v2/sources/status                           freshness and health of each so
     </ul>
   </li>
   <li><b>Phase 3: generic API</b>
-    <p><b>Status: started.</b> <code>GET /v2/offers</code> serves the scraped offers from a database table, replaced per chain after each hourly scrape, with a group and category per offer (<code>alcohol</code> for now) and pictures searched in the background. The alcohol rules moved from the v1 controller into <code>offers/AlcoholClassifier</code>, which v1 shares. Next: move naoferta.net to <code>/v2/offers?group=alcohol&amp;discounted=true</code>, then remove the v1 endpoints.</p>
+    <p><b>Status: started.</b> <code>GET /v2/offers</code> serves the scraped offers from a database table, replaced per chain after each hourly scrape, with a group and category per offer (<code>alcohol</code> for now) and pictures searched in the background. The alcohol rules moved into <code>offers/AlcoholClassifier</code>. naoferta.net now reads <code>/v2/offers?group=alcohol&amp;discounted=true</code>, and the v1 <code>/products</code> endpoints are removed, so the whole API is under <code>/v2</code>. Next: match products across chains.</p>
     <ul>
       <li>Ship the <code>/v2</code> endpoints with pagination and OpenAPI.</li>
       <li>Match products across chains (EAN first, then the existing fuzzy name matching plus quantity and category).</li>

@@ -7,22 +7,21 @@ product; this file is about how to change it safely.
 
 A Kotlin / Spring Boot API with grocery offers and prices from supermarkets in Sofia, Bulgaria.
 Its main consumer is the frontend https://naoferta.net (repository `../na-oferta`), which only
-calls `GET /products/flat/alcohol?offers=true` through a Cloudflare worker (`proxy/`) that caches
-responses for 1 hour. Do not change the shape of the `/products/...` endpoints without updating
-`../na-oferta` in the same change.
+calls `GET /v2/offers?group=alcohol&discounted=true&size=1000` (see `src/components/api.js`
+there) through a Cloudflare worker (`proxy/`) that caches responses for 1 hour. Do not change the
+shape of `/v2/offers` without updating `../na-oferta` in the same change. All endpoints are under
+`/v2`; the v1 `/products...` endpoints were removed.
 
 There are two kinds of data:
 
-- **Scraped offers** (`flows/`, `extractors/`, `links/`, `brochure/`, `pdf/`): Billa, Fantastico,
-  Kaufland, Lidl and T-Market. Flows run hourly (`flows.runner.cron`) and once at startup (the
-  `Main` `CommandLineRunner`, so readiness and `/actuator/health` stay `OUT_OF_SERVICE` until the
-  first run ends). Results live in an in-memory key-value map (`ProductStoreRepository`), which
-  the v1 endpoints read. After each flow, `OfferUpdater` copies that chain's products into the
-  `scraped_offer` table for `GET /v2/offers`: it classifies them (`AlcoholClassifier`, shared
-  with v1), drops parsing errors, keeps earlier pictures and searches missing ones for the groups
-  in `offers.images.groups` (every 10 minutes too). v1 gets the same pictures from the image cache,
-  because both search by "name quantity". The plan is to move `../na-oferta` to `/v2/offers` and
-  then remove v1.
+- **Scraped offers** (`flows/`, `extractors/`, `links/`, `brochure/`, `pdf/`, `offers/`):
+  Billa, Fantastico, Kaufland, Lidl and T-Market. Flows run hourly (`flows.runner.cron`) and once
+  in the background after startup (`Main`), so the app is ready at once and serves the offers
+  stored before the restart. Each flow leaves its products in an in-memory map
+  (`ProductStoreRepository`); then `OfferUpdater` replaces that chain's rows in the
+  `scraped_offer` table for `GET /v2/offers`. It classifies them (`AlcoholClassifier`), drops
+  duplicates and parsing errors, keeps earlier pictures and searches missing ones for the groups
+  in `offers.images.groups` (every 10 minutes too).
 - **Official prices** (`kzp/`, `/v2/...`): the daily open-data ZIP that large retailers report to
   the КЗП (kolkostruva.bg/opendata). `KzpImporter` checks hourly, streams the ZIP, keeps only
   Sofia rows (EKATTE 68134) and stores one summary row per chain product. See
@@ -66,7 +65,7 @@ There are two kinds of data:
 
 | Path | Contents |
 |---|---|
-| `api/` | v1 controllers (`/products`, `/products/alcohol`, `/products/flat/alcohol`) |
+| `api/` | OpenAPI and CORS configuration |
 | `offers/` | `/v2/offers`: classifier, updater, repository, controller |
 | `kzp/` | КЗП open data: parser, importer, repository, `/v2` controller |
 | `flows/` | One flow per scraped chain, wired in `FlowsConfig` |

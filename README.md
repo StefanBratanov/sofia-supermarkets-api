@@ -59,8 +59,8 @@ API за извличане на информация за продукти от
 Например всички намалени алкохолни напитки, с най-голямата отстъпка първо:
 `/v2/offers?group=alcohol&discounted=true&sort=discount&size=1000`.
 
-Старите endpoints (`/products`, `/products/alcohol`, `/products/flat/alcohol`) работят както
-досега и се използват от https://naoferta.net/.
+Това е заявката, която използва https://naoferta.net/. Старите endpoints (`/products`,
+`/products/alcohol` и `/products/flat/alcohol`) са премахнати.
 
 ## Официални цени (КЗП)
 
