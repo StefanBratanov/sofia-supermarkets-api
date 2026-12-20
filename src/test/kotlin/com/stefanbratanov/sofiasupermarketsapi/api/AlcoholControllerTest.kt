@@ -2,10 +2,12 @@ package com.stefanbratanov.sofiasupermarketsapi.api
 
 import com.ninjasquad.springmockk.MockkBean
 import com.stefanbratanov.sofiasupermarketsapi.CachingConfig
+import com.stefanbratanov.sofiasupermarketsapi.image.ProductPictures
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.CdnUploader
 import com.stefanbratanov.sofiasupermarketsapi.interfaces.ImageSearch
 import com.stefanbratanov.sofiasupermarketsapi.model.Product
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
+import com.stefanbratanov.sofiasupermarketsapi.offers.AlcoholClassifier
 import com.stefanbratanov.sofiasupermarketsapi.readResource
 import io.mockk.every
 import org.hamcrest.Matchers
@@ -14,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.context.annotation.FilterType
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
@@ -29,6 +32,7 @@ import tools.jackson.module.kotlin.readValue
       ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = [CachingConfig::class]),
     ],
 )
+@Import(AlcoholClassifier::class, ProductPictures::class)
 internal class AlcoholControllerTest(@Autowired val mockMvc: MockMvc) {
 
   private val objectMapper = jacksonObjectMapper()

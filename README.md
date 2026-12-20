@@ -43,6 +43,25 @@ API за извличане на информация за продукти от
 
 > Не е в данните на КЗП. Публикува дневни цени чрез WordPress REST API на https://promarket.bg/.
 
+## Оферти от сайтовете и брошурите (`/v2/offers`)
+
+Всеки час приложението обхожда сайтовете и брошурите на веригите по-горе и записва намерените
+продукти в базата данни, така че са налични веднага след рестарт. Всеки продукт получава група и
+категория (засега само `alcohol` с `beer`, `wine`, `rakia`, `vodka`, `whiskey` и `other`), а
+очевидните грешки от разчитането на брошурите (празно име, невъзможна цена, отстъпка от 75% и
+повече) се пропускат. Продуктите от група `alcohol` без снимка получават снимка от търсене на
+изображения, качена в CDN. Идентификаторите на веригите са същите като в `/v2/chains`.
+
+| Endpoint | Описание |
+|---|---|
+| `GET /v2/offers?chain=&group=&category=&q=&discounted=&sort=name\|price\|discount&page=&size=` | Продукти и оферти (до 1000 на страница) |
+
+Например всички намалени алкохолни напитки, с най-голямата отстъпка първо:
+`/v2/offers?group=alcohol&discounted=true&sort=discount&size=1000`.
+
+Старите endpoints (`/products`, `/products/alcohol`, `/products/flat/alcohol`) работят както
+досега и се използват от https://naoferta.net/.
+
 ## Официални цени (КЗП)
 
 Всеки ден приложението изтегля отворените данни на Комисията за защита на потребителите от
@@ -115,7 +134,8 @@ A database in memory is enough, for example:
 -DDB_URL="jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1" -DDB_USERNAME=sa -DDB_PASSWORD=
 ```
 
-The КЗП tables are created on startup from `src/main/resources/schema.sql`.
+The tables (offers, КЗП prices, image URLs) are created on startup from
+`src/main/resources/schema.sql`.
 
 Navigate to <http://localhost:8080/swagger-ui.html> to check the API documentation and
 test the endpoints.

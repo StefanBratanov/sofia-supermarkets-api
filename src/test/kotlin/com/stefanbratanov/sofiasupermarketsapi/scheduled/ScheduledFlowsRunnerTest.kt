@@ -1,12 +1,20 @@
 package com.stefanbratanov.sofiasupermarketsapi.scheduled
 
+import assertk.assertFailure
+import assertk.assertThat
+import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
 import com.ninjasquad.springmockk.MockkBean
 import com.stefanbratanov.sofiasupermarketsapi.flows.BillaFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.FantasticoFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.FlowsConfig
 import com.stefanbratanov.sofiasupermarketsapi.flows.KauflandFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.LidlFlow
+import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
+import com.stefanbratanov.sofiasupermarketsapi.offers.OfferUpdater
+import io.mockk.every
 import io.mockk.justRun
+import io.mockk.verify
 import io.mockk.verifyAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -26,6 +34,8 @@ internal class ScheduledFlowsRunnerTest {
 
   @MockkBean lateinit var fantasticoFlow: FantasticoFlow
 
+  @MockkBean lateinit var offerUpdater: OfferUpdater
+
   @Autowired lateinit var underTest: ScheduledFlowsRunner
 
   @Test
@@ -34,6 +44,7 @@ internal class ScheduledFlowsRunnerTest {
     justRun { kauflandFlow.runSafely() }
     justRun { lidlFlow.runSafely() }
     justRun { fantasticoFlow.runSafely() }
+    justRun { offerUpdater.update(any()) }
 
     underTest.runFlows()
 
@@ -42,6 +53,22 @@ internal class ScheduledFlowsRunnerTest {
       kauflandFlow.runSafely()
       lidlFlow.runSafely()
       fantasticoFlow.runSafely()
+      Supermarket.entries.minus(Supermarket.TMARKET).forEach { offerUpdater.update(it) }
     }
+    assertThat(underTest.isRunning()).isFalse()
+  }
+
+  @Test
+  fun `a second run waits for the first and a failing one still ends`() {
+    every { billaFlow.runSafely() } answers
+      {
+        underTest.runFlows()
+        throw IllegalStateException("boom")
+      }
+
+    assertFailure { underTest.runFlows() }.isInstanceOf(IllegalStateException::class)
+
+    assertThat(underTest.isRunning()).isFalse()
+    verify(exactly = 1) { billaFlow.runSafely() }
   }
 }

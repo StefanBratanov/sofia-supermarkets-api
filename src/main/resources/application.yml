@@ -20,8 +20,11 @@ flows.runner:
   # Hourly: brochures change about weekly, and each run downloads and parses every store.
   cron: "0 0 * * * ?"
 
-alcohol.retriever:
-  cron: "0 0/10 * * * ?"
+offers:
+  images:
+    # Picture searches for offers without one. Brave allows few searches, so only these groups.
+    cron: "0 0/10 * * * ?"
+    groups: alcohol
 
 image.verifier:
   cron: "0 0/10 * * * ?"
