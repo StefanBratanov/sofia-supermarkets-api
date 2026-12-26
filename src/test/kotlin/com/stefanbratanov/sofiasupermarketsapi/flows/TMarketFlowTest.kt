@@ -10,13 +10,17 @@ import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductStoreRepository
 import io.mockk.every
-import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.verify
 import io.mockk.verifyAll
 import java.io.IOException
 import java.net.URI
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
@@ -31,7 +35,26 @@ internal class TMarketFlowTest {
 
   @MockK lateinit var productStoreRepository: ProductStoreRepository
 
-  @InjectMockKs lateinit var underTest: TMarketFlow
+  private var now = Instant.parse("2026-12-26T10:00:00Z")
+  private val clock =
+    object : Clock() {
+      override fun getZone(): ZoneId = ZoneOffset.UTC
+
+      override fun withZone(zone: ZoneId?): Clock = this
+
+      override fun instant(): Instant = now
+    }
+
+  private val underTest by lazy {
+    TMarketFlow(
+      tmarketSublinksScraper,
+      urlProductsExtractor,
+      tMarketCatalog,
+      productStoreRepository,
+      Duration.ofHours(6),
+      clock,
+    )
+  }
 
   @Test
   fun `runs flow for TMarket`() {
@@ -106,6 +129,37 @@ internal class TMarketFlowTest {
         match { it.supermarket == "T-Market" && it.products.isNullOrEmpty() }
       )
     }
+  }
+
+  @Test
+  fun `reads the catalog at most every six hours and prefers product pages`() {
+    every { tmarketSublinksScraper.getSublinks() } returns emptyList()
+    val home = URI("https://tmarketonline.bg/").toURL()
+    val page = URI("https://tmarketonline.bg/product/bira").toURL()
+    every { tMarketCatalog.offerUrls() } returns listOf(home, page)
+    val beer = getProduct("Бира VAN PUR").copy(category = "Бира")
+    every { urlProductsExtractor.extract(home) } returns
+      listOf(beer.copy(category = null), getProduct("Авокадо"))
+    every { urlProductsExtractor.extract(page) } returns listOf(beer)
+    every { productStoreRepository.saveIfProductsNotEmpty(any()) } returnsArgument 0
+
+    underTest.runSafely()
+    now = now.plus(Duration.ofHours(5))
+    underTest.runSafely()
+
+    verify(exactly = 1) { tMarketCatalog.offerUrls() }
+    verify(exactly = 1) {
+      productStoreRepository.saveIfProductsNotEmpty(
+        match { store ->
+          store.products.orEmpty().map { it.name to it.category } ==
+            listOf("Бира VAN PUR" to "Бира", "Авокадо" to null)
+        }
+      )
+    }
+
+    now = now.plus(Duration.ofHours(1))
+    underTest.runSafely()
+    verify(exactly = 2) { tMarketCatalog.offerUrls() }
   }
 
   @Test

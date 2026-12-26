@@ -161,7 +161,11 @@ class AlcoholClassifier {
   }
 
   private fun tMarketCategory(product: Product): AlcoholCategory? {
-    if (tMarketCategoryRegexes.none { regex -> product.category?.contains(regex) == true }) {
+    // Products from the home page have no category. The name decides, as for other chains.
+    if (product.category.isNullOrBlank()) {
+      return categoryFromName(product.name)
+    }
+    if (tMarketCategoryRegexes.none { regex -> product.category.contains(regex) }) {
       return null
     }
     return tMarketCategoryResolver.entries.firstOrNull { product.name.contains(it.value) }?.key

@@ -10,7 +10,11 @@ import com.stefanbratanov.sofiasupermarketsapi.model.Product
 import com.stefanbratanov.sofiasupermarketsapi.model.ProductStore
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
 import com.stefanbratanov.sofiasupermarketsapi.repository.ProductStoreRepository
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 
 @Log
@@ -20,7 +24,12 @@ class TMarketFlow(
   @Qualifier("TMarket") val urlProductsExtractor: UrlProductsExtractor,
   val tMarketCatalog: TMarketCatalog,
   val productStoreRepository: ProductStoreRepository,
+  // Hundreds of product pages, about 10 minutes on the VM, so not every hour.
+  @Value("\${tmarket.catalog.interval:PT6H}") val catalogInterval: Duration,
+  val clock: Clock = Clock.systemUTC(),
 ) : SupermarketFlow {
+
+  private var catalogReadAt: Instant? = null
 
   override fun run() {
     val fromCategories =
@@ -41,7 +50,17 @@ class TMarketFlow(
       }
     val products =
       fromCategories.ifEmpty {
+        // The category pages are behind Cloudflare from the VM, so this is the usual path there.
+        val readAt = catalogReadAt
+        if (readAt != null && clock.instant().isBefore(readAt.plus(catalogInterval))) {
+          log.info(
+            "T-Market category pages had no products. Keeping the catalog read at {}",
+            readAt,
+          )
+          return
+        }
         log.info("T-Market category pages had no products, reading the sitemap catalog")
+        catalogReadAt = clock.instant()
         catalogProducts()
       }
 
@@ -69,7 +88,10 @@ class TMarketFlow(
         log.warn("T-Market product page failed for {}: {}", url, ex.message)
       }
     }
-    return products.distinctBy { "${it.name}|${it.quantity}|${it.price}" }
+    // The home page comes first and has no categories, so the product page's copy wins.
+    return products
+      .sortedBy { it.category.isNullOrBlank() }
+      .distinctBy { "${it.name}|${it.quantity}|${it.price}" }
   }
 
   override fun getSupermarket(): Supermarket {

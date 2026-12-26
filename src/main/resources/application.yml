@@ -46,6 +46,8 @@ billa:
 
 tmarket:
   base.url: https://tmarketonline.bg/
+  # When the category pages are blocked, the product-page catalog is read at most this often.
+  catalog.interval: PT6H
 
 google:
   image.search:

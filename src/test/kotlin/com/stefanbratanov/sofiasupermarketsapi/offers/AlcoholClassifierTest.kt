@@ -74,6 +74,23 @@ internal class AlcoholClassifierTest {
   }
 
   @Test
+  fun `t-market products without a category are classified by name`() {
+    fun tMarket(name: String, category: String?) =
+      classifier.categorize(
+        "T-Market",
+        Product(name = name, price = 3.24, oldPrice = 4.86, category = category),
+      )
+
+    // From the home page, which has no category
+    assertThat(tMarket("Бира VAN PUR Lager 5% алк.", null)).isEqualTo(AlcoholCategory.Beer)
+    assertThat(tMarket("Бира VAN PUR Lager 5% алк.", " ")).isEqualTo(AlcoholCategory.Beer)
+    assertThat(tMarket("Авокадо, бр.", null)).isNull()
+    assertThat(tMarket("Бонбони LINDOR с ликьор", null)).isNull()
+    // A category that is not drinks still wins over the name
+    assertThat(tMarket("Храна за котки с вкус на бира", "Котки")).isNull()
+  }
+
+  @Test
   fun `wine tools and bedding are not alcohol but gift packs are`() {
     listOf(
         "Комплект пенливо вино FREIXENET Cordon Negro чаша" to AlcoholCategory.Wine,
