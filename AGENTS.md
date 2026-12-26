@@ -11,7 +11,7 @@ caches responses for 1 hour:
 
 - https://naoferta.net (repository `../na-oferta`), which only calls
   `GET /v2/offers?group=alcohol&discounted=true&size=1000` (see `src/components/api.js` there).
-- Кошничка, https://stefanbratanov.github.io/koshnichka/ (repository `../koshnichka`), which
+- Евтино днес, https://stefanbratanov.github.io/evtino-dnes/ (repository `../evtino-dnes`), which
   compares everyday groceries: `/v2/categories`, `/v2/chains`, `/v2/products` and
   `/v2/offers?group=food` (see `src/api.js` there).
 
