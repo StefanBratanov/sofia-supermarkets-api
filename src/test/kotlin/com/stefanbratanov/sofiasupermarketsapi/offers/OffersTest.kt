@@ -53,6 +53,7 @@ internal class OffersTest {
       productStoreRepository,
       repository,
       AlcoholClassifier(),
+      FoodClassifier(),
       ProductPictures(imageSearch, cdnUploader),
       listOf("alcohol"),
     )
@@ -160,6 +161,9 @@ internal class OffersTest {
     assertThat(cheeseOffer.discount).isNull()
     assertThat(cheeseOffer.oldPrice).isEqualTo(BigDecimal("4.00"))
     assertThat(cheeseOffer.picUrl).isEqualTo("https://pic")
+    // Groceries are classified as food
+    assertThat(cheeseOffer.group to cheeseOffer.category).isEqualTo("food" to "cheese")
+    assertThat(breadOffer.group to breadOffer.category).isEqualTo("food" to "bakery")
     // Only alcohol gets a searched picture
     assertThat(breadOffer.picUrl).isNull()
     assertThat(breadOffer.sourceCategory).isNull()
@@ -180,6 +184,8 @@ internal class OffersTest {
     assertThat(query(chain = listOf("BILLA")).items.map { it.chainName })
       .containsExactly("Billa", "Billa")
     assertThat(query(group = listOf("alcohol")).total).isEqualTo(3)
+    assertThat(query(group = listOf("food"), category = listOf("dairy")).items.map { it.name })
+      .containsExactly("Мляко 100%_пълномаслено")
     assertThat(query(category = listOf("beer", "WINE")).items.map { it.name })
       .containsExactly("Бира Загорка", "Вино Мерло", "Каменица Бира")
     assertThat(query(q = " бира ").items.map { it.name })

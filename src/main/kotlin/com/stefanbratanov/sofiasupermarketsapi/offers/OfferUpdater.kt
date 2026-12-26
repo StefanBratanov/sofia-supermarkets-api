@@ -23,6 +23,7 @@ class OfferUpdater(
   private val productStoreRepository: ProductStoreRepository,
   private val repository: OfferRepository,
   private val alcoholClassifier: AlcoholClassifier,
+  private val foodClassifier: FoodClassifier,
   private val productPictures: ProductPictures,
   // Picture searches are rate limited, so only offers in these groups get one.
   @Value("\${offers.images.groups:alcohol}") private val imageGroups: List<String>,
@@ -107,16 +108,18 @@ class OfferUpdater(
       log.debug("Dropping {} with a discount of {}%", name, discount)
       return null
     }
+    val sourceCategory = product.category?.takeIf { it.isNotBlank() }
     val alcohol = alcoholClassifier.categorize(supermarket.title, product)
+    val food = if (alcohol == null) foodClassifier.categorize(name, sourceCategory) else null
     return NewOffer(
       name = name,
       quantity = product.quantity?.takeIf { it.isNotBlank() },
       price = price,
       oldPrice = oldPrice,
       discount = discount,
-      group = alcohol?.let { ALCOHOL },
-      category = alcohol?.name?.lowercase(),
-      sourceCategory = product.category?.takeIf { it.isNotBlank() },
+      group = alcohol?.let { ALCOHOL } ?: food?.let { FOOD },
+      category = (alcohol?.name ?: food?.name)?.lowercase(),
+      sourceCategory = sourceCategory,
       picUrl =
         product.picUrl?.takeIf { it.isNotBlank() }
           ?: pictures[
@@ -128,6 +131,7 @@ class OfferUpdater(
 
   companion object {
     const val ALCOHOL = "alcohol"
+    const val FOOD = "food"
     private const val MAX_DISCOUNT = 75
     private val VALID_PRICES = 0.01..99_999.0
 

@@ -26,10 +26,15 @@ class OfferController(private val repository: OfferRepository) {
     @Parameter(description = "Chain ids, such as billa or lidl")
     @RequestParam(required = false)
     chain: List<String>?,
-    @Parameter(description = "Product groups. Only alcohol for now")
+    @Parameter(description = "Product groups: alcohol or food")
     @RequestParam(required = false)
     group: List<String>?,
-    @Parameter(description = "Categories in a group: beer, wine, rakia, vodka, whiskey or other")
+    @Parameter(
+      description =
+        "Categories in a group. alcohol: beer, wine, rakia, vodka, whiskey or other. " +
+          "food: cheese, dairy, meat, deli, fish, eggs, fruit, vegetables, grains, pantry, " +
+          "canned or bakery"
+    )
     @RequestParam(required = false)
     category: List<String>?,
     @Parameter(description = "Text in the product name") @RequestParam(required = false) q: String?,

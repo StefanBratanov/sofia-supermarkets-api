@@ -6,11 +6,17 @@ product; this file is about how to change it safely.
 ## What this is
 
 A Kotlin / Spring Boot API with grocery offers and prices from supermarkets in Sofia, Bulgaria.
-Its main consumer is the frontend https://naoferta.net (repository `../na-oferta`), which only
-calls `GET /v2/offers?group=alcohol&discounted=true&size=1000` (see `src/components/api.js`
-there) through a Cloudflare worker (`proxy/`) that caches responses for 1 hour. Do not change the
-shape of `/v2/offers` without updating `../na-oferta` in the same change. All endpoints are under
-`/v2`; the v1 `/products...` endpoints were removed.
+Its consumers are two frontends, both calling it through a Cloudflare worker (`proxy/`) that
+caches responses for 1 hour:
+
+- https://naoferta.net (repository `../na-oferta`), which only calls
+  `GET /v2/offers?group=alcohol&discounted=true&size=1000` (see `src/components/api.js` there).
+- Кошничка, https://stefanbratanov.github.io/koshnichka/ (repository `../koshnichka`), which
+  compares everyday groceries: `/v2/categories`, `/v2/chains`, `/v2/products` and
+  `/v2/offers?group=food` (see `src/api.js` there).
+
+Do not change the shape of these endpoints without updating both frontends in the same change.
+All endpoints are under `/v2`; the v1 `/products...` endpoints were removed.
 
 There are two kinds of data:
 
@@ -19,9 +25,10 @@ There are two kinds of data:
   in the background after startup (`Main`), so the app is ready at once and serves the offers
   stored before the restart. Each flow leaves its products in an in-memory map
   (`ProductStoreRepository`); then `OfferUpdater` replaces that chain's rows in the
-  `scraped_offer` table for `GET /v2/offers`. It classifies them (`AlcoholClassifier`), drops
-  duplicates and parsing errors, keeps earlier pictures and searches missing ones for the groups
-  in `offers.images.groups` (every 10 minutes too).
+  `scraped_offer` table for `GET /v2/offers`. It classifies them (`AlcoholClassifier`, then
+  `FoodClassifier` for everyday groceries), drops duplicates and parsing errors, keeps earlier
+  pictures and searches missing ones for the groups in `offers.images.groups` (every 10 minutes
+  too).
 - **Official prices** (`kzp/`, `/v2/...`): the daily open-data ZIP that large retailers report to
   the КЗП (kolkostruva.bg/opendata). `KzpImporter` checks hourly, streams the ZIP, keeps only
   Sofia rows (EKATTE 68134) and stores one summary row per chain product. ProMarket is not in
