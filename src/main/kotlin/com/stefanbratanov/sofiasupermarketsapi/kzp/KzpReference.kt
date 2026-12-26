@@ -35,6 +35,12 @@ object KzpChains {
       "201035329" to KzpChain("lilly", "Lilly"),
     )
 
+  /**
+   * Not in the КЗП open data (below the turnover threshold), but publishes the same rows every day
+   * under the euro law. See ProMarketImporter.
+   */
+  val promarket = KzpChain("promarket", "ProMarket")
+
   private val eikRegex = "_(\\d{9,13})\\.csv$".toRegex(RegexOption.IGNORE_CASE)
 
   fun forFile(fileName: String): KzpChain? =

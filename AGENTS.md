@@ -24,7 +24,9 @@ There are two kinds of data:
   in `offers.images.groups` (every 10 minutes too).
 - **Official prices** (`kzp/`, `/v2/...`): the daily open-data ZIP that large retailers report to
   the КЗП (kolkostruva.bg/opendata). `KzpImporter` checks hourly, streams the ZIP, keeps only
-  Sofia rows (EKATTE 68134) and stores one summary row per chain product. See
+  Sofia rows (EKATTE 68134) and stores one summary row per chain product. ProMarket is not in
+  that ZIP but publishes the same rows daily; `ProMarketImporter` reads the CSV linked from its
+  "Дневни цени" page and saves it as one more chain (`saveSeparateChain`). See
   `docs/sofia-coverage-roadmap.html` for the research and roadmap.
 
 ## Production constraints (important)

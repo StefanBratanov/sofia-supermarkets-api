@@ -112,10 +112,10 @@
 <tr><td><b>Fantastico</b></td><td class="num">37–42</td><td class="yes">yes</td><td class="yes">yes</td><td>FlippingBook PDF and the SSB text brochure (used today)</td><td><span class="tag easy">done</span></td></tr>
 <tr><td><b>Kaufland</b></td><td class="num">21</td><td class="yes">yes</td><td class="yes">yes</td><td>JSON embedded in kaufland.bg (used today)</td><td><span class="tag easy">done</span></td></tr>
 <tr><td><b>Lidl</b></td><td class="num">43</td><td class="yes">yes</td><td class="yes">yes</td><td>lidl.bg <code>/q/api/search</code> JSON (used today)</td><td><span class="tag easy">done</span></td></tr>
-<tr><td><b>T-Market</b></td><td class="num">30</td><td class="medium">partly</td><td class="yes">yes</td><td>The sitemap scrape is too slow for the VM and is off the schedule. The feed can cover the basket in the meantime.</td><td><span class="tag medium">medium</span></td></tr>
+<tr><td><b>T-Market</b></td><td class="num">30</td><td class="medium">partly</td><td class="yes">yes</td><td>Back on the hourly schedule: the drinks category pages are read in under a minute. The slow sitemap catalog is only a fallback when every category page is blocked.</td><td><span class="tag medium">medium</span></td></tr>
 <tr><td><b>Minimart</b></td><td class="num"><b>203</b></td><td class="no">no</td><td class="yes">yes (no promos)</td><td>The brochure PDF is listed in <code>mini-mart.bg/wp-json/wp/v2/media?mime_type=application/pdf</code> but is <b>image-only</b>, so it needs OCR. This is the largest network in Sofia by store count.</td><td><span class="tag hard">hard (OCR)</span></td></tr>
 <tr><td><b>КОМЕ / CBA</b></td><td class="num">20–23</td><td class="no">no</td><td class="yes">yes (КОМЕ СВА, Бурлекс)</td><td>A fixed URL, <code>cba.bg/images/brochures/weekly/sofia/kome.pdf</code>, overwritten every week. It is a <b>text PDF</b> with clean Cyrillic, current and previous price in €, and % off, so the existing PDF pipeline can be reused.</td><td><span class="tag easy">easy–medium</span></td></tr>
-<tr><td><b>ProMarket</b></td><td class="num">~11</td><td class="no">no</td><td class="no">no</td><td>The WordPress REST API works. <code>/wp-json/wp/v2/posts</code> in category 175 holds a daily "Дневни цени" post with an HTML table (store, product, code, price, promo price in €). robots.txt allows everything. The brochure is image-only.</td><td><span class="tag easy">easy</span></td></tr>
+<tr><td><b>ProMarket</b></td><td class="num">~11</td><td class="no">no</td><td class="no">no</td><td><b>Done.</b> The "Дневни цени" page links a daily CSV (<code>wp-content/uploads/YYYY/MM/ceni-YYYY-MM-DD.csv</code>) in the КЗП row format, for 11 stores in Sofia and about 200 basket products. It is imported into the official prices. The brochure is image-only.</td><td><span class="tag easy">done</span></td></tr>
 <tr><td><b>KAM Market</b></td><td class="num">13</td><td class="no">no</td><td class="yes">yes</td><td>The weekly PDF linked from kam-market.bg is <b>image-only</b>. There's no shop, no sitemap and no WP REST API.</td><td><span class="tag hard">hard (OCR)</span></td></tr>
 <tr><td><b>METRO</b></td><td class="num">2</td><td class="no">no</td><td class="yes">yes</td><td>The Publitas catalogues at <code>catalogues.metro.bg</code>: the sitemap lists publications, and <code>&lt;slug&gt;/spreads.json</code> has clean text per page (name, pack size, € price, "Валидност" dates). www.metro.bg returns 403. It is a cash &amp; carry, so a card is needed.</td><td><span class="tag easy">easy–medium</span></td></tr>
 <tr><td><b>Hit Max</b></td><td class="num">2–3</td><td class="no">no</td><td class="yes">yes</td><td>hit-max.bg timed out. The brochures are images on broshura.bg (Offerista). Use the feed.</td><td><span class="tag hard">hard</span></td></tr>
@@ -211,7 +211,7 @@ GET /v2/sources/status                           freshness and health of each so
   </li>
   <li><b>Phase 2: easy direct sources for promotions</b>
     <ul>
-      <li>ProMarket: WP REST daily prices. This is the only chain missing from the feed.</li>
+      <li><b>Done:</b> ProMarket, from its daily CSV, as a chain in the official prices. It was the only chain missing from the feed.</li>
       <li>CBA/КОМЕ: the fixed-URL text PDF.</li>
       <li>METRO: <code>spreads.json</code>.</li>
       <li>eBag: promo sitemap plus JSON-LD.</li>

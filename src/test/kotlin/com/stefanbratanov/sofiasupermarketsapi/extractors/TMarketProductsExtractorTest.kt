@@ -32,6 +32,19 @@ internal class TMarketProductsExtractorTest {
   }
 
   @Test
+  fun `reads euro prices and not the amount saved`() {
+    val products = underTest.extract(getUri("/extractors/tmarket/euro-listing.html").toURL())
+
+    assertThat(products.map { listOf(it.name, it.quantity, it.price, it.oldPrice, it.category) })
+      .isEqualTo(
+        listOf(
+          listOf("Бира VAN PUR Lager 5% алк.", "330 мл", 3.24, 4.86, "Бира"),
+          listOf("Бира HERMANN MUELLER Lager 3% алк.", "500 мл", 0.4, null, "Бира"),
+        )
+      )
+  }
+
+  @Test
   fun `test extracting a product page`() {
     val testHtmlUrl = getUri("/extractors/tmarket/detail.html").toURL()
 

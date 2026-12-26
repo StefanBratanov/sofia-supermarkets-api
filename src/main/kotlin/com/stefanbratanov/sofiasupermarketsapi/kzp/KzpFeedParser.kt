@@ -139,6 +139,10 @@ class KzpFeedParser(private val settlementCode: String) {
     return snapshots
   }
 
+  /** Reads one chain's CSV in the same row format, such as ProMarket's daily price file. */
+  fun parseCsv(chain: KzpChain, csv: InputStream): ChainSnapshot =
+    ChainSnapshot(chain).also { readEntry(csv, it) }
+
   private fun readEntry(entry: InputStream, snapshot: ChainSnapshot) {
     // Do not close the reader: that would close the whole ZIP stream.
     val reader = BufferedReader(InputStreamReader(entry, StandardCharsets.UTF_8), 64 * 1024)

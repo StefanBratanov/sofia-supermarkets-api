@@ -2,3 +2,4 @@ spring:
   jpa:
     hibernate.ddl-auto: create-drop
 kzp.enabled: false
+promarket.enabled: false

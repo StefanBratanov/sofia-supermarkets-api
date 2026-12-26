@@ -76,6 +76,25 @@ class KzpRepository(
 
   private val transaction = TransactionTemplate(transactionManager)
 
+  /** The day of a chain's latest prices, or null when the chain has none. */
+  fun chainPriceDate(chainId: String): LocalDate? =
+    jdbc
+      .query(
+        "SELECT price_date FROM kzp_chain WHERE id = ?",
+        { rs, _ -> rs.getDate(1).toLocalDate() },
+        chainId,
+      )
+      .firstOrNull()
+
+  /**
+   * Saves a chain that comes from its own file and not from the КЗП ZIP. It leaves the import log
+   * alone, so the next КЗП day is still looked for; that import also cleans up for every chain.
+   */
+  fun saveSeparateChain(date: LocalDate, snapshot: ChainSnapshot) {
+    ensureCategories()
+    transaction.executeWithoutResult { saveChain(date, snapshot) }
+  }
+
   fun lastImportedDate(): LocalDate? =
     jdbc.queryForObject("SELECT MAX(price_date) FROM kzp_import", Date::class.java)?.toLocalDate()
 

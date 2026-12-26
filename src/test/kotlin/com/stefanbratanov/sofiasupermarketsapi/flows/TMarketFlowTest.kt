@@ -72,6 +72,25 @@ internal class TMarketFlowTest {
   }
 
   @Test
+  fun `keeps the other category pages when one is blocked`() {
+    val ok = URI("https://tmarketonline.bg/category/bira").toURL()
+    val blocked = URI("https://tmarketonline.bg/category/vino").toURL()
+    every { tmarketSublinksScraper.getSublinks() } returns listOf(blocked, ok)
+    every { urlProductsExtractor.extract(blocked) } throws IOException("cloudflare")
+    every { urlProductsExtractor.extract(ok) } returns listOf(getProduct("beer"))
+    every { productStoreRepository.saveIfProductsNotEmpty(any()) } returnsArgument 0
+
+    underTest.runSafely()
+
+    verify(exactly = 0) { tMarketCatalog.offerUrls() }
+    verify {
+      productStoreRepository.saveIfProductsNotEmpty(
+        match { it.products.orEmpty().map { product -> product.name } == listOf("beer") }
+      )
+    }
+  }
+
+  @Test
   fun `stops the catalog when pages stay blocked`() {
     every { tmarketSublinksScraper.getSublinks() } throws RuntimeException("cloudflare")
     val urls = (1..8).map { URI("https://tmarketonline.bg/product/$it").toURL() }

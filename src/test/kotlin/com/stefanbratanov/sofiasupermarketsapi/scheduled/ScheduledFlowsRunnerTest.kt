@@ -10,6 +10,7 @@ import com.stefanbratanov.sofiasupermarketsapi.flows.FantasticoFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.FlowsConfig
 import com.stefanbratanov.sofiasupermarketsapi.flows.KauflandFlow
 import com.stefanbratanov.sofiasupermarketsapi.flows.LidlFlow
+import com.stefanbratanov.sofiasupermarketsapi.flows.TMarketFlow
 import com.stefanbratanov.sofiasupermarketsapi.model.Supermarket
 import com.stefanbratanov.sofiasupermarketsapi.offers.OfferUpdater
 import io.mockk.every
@@ -34,6 +35,8 @@ internal class ScheduledFlowsRunnerTest {
 
   @MockkBean lateinit var fantasticoFlow: FantasticoFlow
 
+  @MockkBean lateinit var tMarketFlow: TMarketFlow
+
   @MockkBean lateinit var offerUpdater: OfferUpdater
 
   @Autowired lateinit var underTest: ScheduledFlowsRunner
@@ -44,6 +47,7 @@ internal class ScheduledFlowsRunnerTest {
     justRun { kauflandFlow.runSafely() }
     justRun { lidlFlow.runSafely() }
     justRun { fantasticoFlow.runSafely() }
+    justRun { tMarketFlow.runSafely() }
     justRun { offerUpdater.update(any()) }
 
     underTest.runFlows()
@@ -53,7 +57,8 @@ internal class ScheduledFlowsRunnerTest {
       kauflandFlow.runSafely()
       lidlFlow.runSafely()
       fantasticoFlow.runSafely()
-      Supermarket.entries.minus(Supermarket.TMARKET).forEach { offerUpdater.update(it) }
+      tMarketFlow.runSafely()
+      Supermarket.entries.forEach { offerUpdater.update(it) }
     }
     assertThat(underTest.isRunning()).isFalse()
   }

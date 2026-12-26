@@ -19,6 +19,8 @@ class TMarketProductsExtractor : UrlProductsExtractor {
   private val ignoreRegex = "Очаквайте".toRegex(IGNORE_CASE)
   private val pageDataCategory = "\"category\"\\s*:\\s*\"([^\"]+)\"".toRegex()
 
+  private val notCurrentPrice = setOf("_product-price-old", "_product-ribbon", "_product-discount")
+
   override fun extract(url: URL): List<Product> {
     log.info("Processing TMarket URL: {}", url.toString())
 
@@ -48,9 +50,12 @@ class TMarketProductsExtractor : UrlProductsExtractor {
         }
 
       val oldPriceElement = it.selectFirst("._product-price-old")
+      // An offer's ribbon ("- 1,62 €", the amount saved) comes before the prices on the card.
       val currentEuro =
         it.select(".bgn2eur-primary-currency").firstOrNull { span ->
-          span.parents().none { parent -> parent.hasClass("_product-price-old") }
+          span.parents().none { parent ->
+            parent.classNames().any { name -> name in notCurrentPrice }
+          }
         }
       val oldEuro = oldPriceElement?.selectFirst(".bgn2eur-primary-currency")
       val compare = it.selectFirst("._product-price-compare")

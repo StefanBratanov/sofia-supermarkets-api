@@ -25,7 +25,16 @@ class TMarketFlow(
   override fun run() {
     val fromCategories =
       try {
-        tmarketSublinksScraper.getSublinks().flatMap { urlProductsExtractor.extract(it) }
+        tmarketSublinksScraper.getSublinks().flatMap { url ->
+          // One page behind a Cloudflare check must not cost the others: the catalog fallback
+          // below reads hundreds of product pages and takes several minutes.
+          try {
+            urlProductsExtractor.extract(url)
+          } catch (ex: Exception) {
+            log.warn("T-Market page failed for {}: {}", url, ex.message)
+            emptyList()
+          }
+        }
       } catch (ex: Exception) {
         log.warn("T-Market category pages failed", ex)
         emptyList()
