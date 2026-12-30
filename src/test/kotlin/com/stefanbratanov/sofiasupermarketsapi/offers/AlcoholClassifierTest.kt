@@ -114,4 +114,19 @@ internal class AlcoholClassifierTest {
 
   private fun fantastico(name: String) =
     classifier.categorize("Fantastico", Product(name = name, price = 1.0, oldPrice = 2.0))
+
+  @Test
+  fun `gin is a whole word`() {
+    val gin = { name: String ->
+      classifier.categorize("Fantastico", Product(name = name, price = 1.0, oldPrice = null))
+    }
+    assertThat(gin("Джин GORDONS 37.5% 700 мл")).isEqualTo(AlcoholCategory.Other)
+    assertThat(gin("Тоник с джин-аромат")).isEqualTo(AlcoholCategory.Other)
+    assertThat(
+        gin("с мед и джиндифил; с мед и черен чесън произход: Испания от деликатесна витрина")
+      )
+      .isNull()
+    assertThat(gin("Чай с мед и джинджифил")).isNull()
+    assertThat(gin("Маслиново масло екстра върджин")).isNull()
+  }
 }
